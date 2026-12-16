@@ -18,7 +18,7 @@ static double ResidentMB(void) {
 + (Class)layerClass { return [CATiledLayer class]; }
 - (instancetype)initWithFrame:(CGRect)frame page:(CGPDFPageRef)page {
     if ((self = [super initWithFrame:frame])) {
-        self.page = page;
+        self.page = CGPDFPageRetain(page); // a page keeps its document alive; tiles draw on other threads
         self.backgroundColor = [UIColor whiteColor];
         CATiledLayer *layer = (CATiledLayer *)self.layer;
         layer.tileSize = CGSizeMake(512, 512);
@@ -27,6 +27,7 @@ static double ResidentMB(void) {
     }
     return self;
 }
+- (void)dealloc { CGPDFPageRelease(_page); }
 - (void)drawRect:(CGRect)rect {
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
@@ -37,6 +38,20 @@ static double ResidentMB(void) {
     CGContextDrawPDFPage(ctx, self.page);
 }
 @end
+
+static UIImage *RenderPage(CGPDFPageRef page, CGFloat w, CGFloat h, CGFloat scale) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(w, h), YES, scale);
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
+    CGContextFillRect(ctx, CGRectMake(0, 0, w, h));
+    CGContextTranslateCTM(ctx, 0, h);
+    CGContextScaleCTM(ctx, 1, -1);
+    CGContextConcatCTM(ctx, CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, CGRectMake(0, 0, w, h), 0, true));
+    CGContextDrawPDFPage(ctx, page);
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return img;
+}
 
 @interface SpikePDFController : UIViewController <UIScrollViewDelegate>
 @property(nonatomic, strong) UIScrollView *scroll;
@@ -55,7 +70,8 @@ static double ResidentMB(void) {
 // Bitmap mode: whole pages drawn once, off the main thread, into a small cache.
 @property(nonatomic) BOOL useBitmaps;
 @property(nonatomic) CGFloat renderScale;
-@property(nonatomic, strong) NSCache *images;
+@property(nonatomic, strong) NSCache *images, *lowImages;
+@property(nonatomic) NSInteger generation;
 @property(nonatomic, strong) NSMutableSet *pending;
 @property(nonatomic, strong) NSMutableArray *renderTimes;
 @property(nonatomic, strong) dispatch_queue_t renderQueue;
@@ -71,6 +87,7 @@ static double ResidentMB(void) {
     self.renderScale = [UIScreen mainScreen].scale;
     self.images = [NSCache new];
     self.images.totalCostLimit = 90 * 1024 * 1024;
+    self.lowImages = [NSCache new];
     self.pending = [NSMutableSet set];
     self.renderTimes = [NSMutableArray array];
     self.renderQueue = dispatch_queue_create("spike.render", DISPATCH_QUEUE_SERIAL);
@@ -123,6 +140,11 @@ static double ResidentMB(void) {
 - (void)didReceiveMemoryWarning { self.warnings++; NSLog(@"SPIKE memory warning #%ld at %.0f MB", (long)self.warnings, ResidentMB()); [super didReceiveMemoryWarning]; }
 
 - (void)openFile:(NSInteger)index {
+    self.generation++; // results of jobs started for the old document are ignored
+    [self.images removeAllObjects];
+    [self.lowImages removeAllObjects];
+    [self.pending removeAllObjects];
+    [self.renderTimes removeAllObjects];
     for (UIView *v in self.pageViews.allValues) [v removeFromSuperview];
     [self.pageViews removeAllObjects];
     if (self.doc) { CGPDFDocumentRelease(self.doc); self.doc = NULL; }
@@ -169,7 +191,7 @@ static double ResidentMB(void) {
         if (self.useBitmaps) {
             UIImageView *iv = [[UIImageView alloc] initWithFrame:frame];
             iv.backgroundColor = [UIColor whiteColor];
-            iv.image = [self.images objectForKey:@(i)];
+            iv.image = [self.images objectForKey:@(i)] ?: [self.lowImages objectForKey:@(i)];
             v = iv;
         } else {
             v = [[SpikePageView alloc] initWithFrame:frame page:CGPDFDocumentGetPage(self.doc, i + 1)];
@@ -187,37 +209,41 @@ static double ResidentMB(void) {
 - (void)requestBitmap:(NSInteger)i {
     if ([self.images objectForKey:@(i)] || [self.pending containsObject:@(i)]) return;
     [self.pending addObject:@(i)];
-    CGPDFDocumentRef doc = self.doc;
+    NSInteger generation = self.generation;
+    CGPDFPageRef page = CGPDFPageRetain(CGPDFDocumentGetPage(self.doc, i + 1)); // on this thread, before the doc can go
     CGFloat w = self.laidOutWidth, h = self.pageHeight, scale = self.renderScale;
     dispatch_async(self.renderQueue, ^{
-        if (i < self.visibleFirst - 1 || i > self.visibleLast + 2) { // scrolled past while queued
-            dispatch_async(dispatch_get_main_queue(), ^{ [self.pending removeObject:@(i)]; });
+        if (generation != self.generation || i < self.visibleFirst - 1 || i > self.visibleLast + 2) { // stale or scrolled past
+            CGPDFPageRelease(page);
+            dispatch_async(dispatch_get_main_queue(), ^{ if (generation == self.generation) [self.pending removeObject:@(i)]; });
             return;
         }
         CFTimeInterval t0 = CACurrentMediaTime();
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(w, h), YES, scale);
-        CGContextRef ctx = UIGraphicsGetCurrentContext();
-        CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
-        CGContextFillRect(ctx, CGRectMake(0, 0, w, h));
-        CGContextTranslateCTM(ctx, 0, h);
-        CGContextScaleCTM(ctx, 1, -1);
-        CGPDFPageRef page = CGPDFDocumentGetPage(doc, i + 1);
-        CGContextConcatCTM(ctx, CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, CGRectMake(0, 0, w, h), 0, true));
-        CGContextDrawPDFPage(ctx, page);
-        UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        double ms = (CACurrentMediaTime() - t0) * 1000;
+        UIImage *low = [self.lowImages objectForKey:@(i)] ?: RenderPage(page, w, h, scale * 0.25);
+        double lowMs = (CACurrentMediaTime() - t0) * 1000;
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (generation != self.generation) return;
+            [self.lowImages setObject:low forKey:@(i) cost:(NSUInteger)(w * h * scale * scale * 0.25 * 0.25 * 4)];
+            UIView *v = self.pageViews[@(i)];
+            if ([v isKindOfClass:[UIImageView class]] && !((UIImageView *)v).image) ((UIImageView *)v).image = low;
+        });
+        CFTimeInterval t1 = CACurrentMediaTime();
+        UIImage *img = RenderPage(page, w, h, scale);
+        double ms = (CACurrentMediaTime() - t1) * 1000;
+        CGPDFPageRelease(page);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (generation != self.generation) return;
             [self.pending removeObject:@(i)];
             [self.images setObject:img forKey:@(i) cost:(NSUInteger)(w * h * scale * scale * 4)];
-            [self.renderTimes addObject:@(ms)];
+            [self.renderTimes addObject:@[ @(lowMs), @(ms) ]];
             UIView *v = self.pageViews[@(i)];
             if ([v isKindOfClass:[UIImageView class]]) ((UIImageView *)v).image = img;
             if (self.renderTimes.count % 10 == 0) {
-                double sum = 0, worst = 0;
-                for (NSNumber *n in self.renderTimes) { sum += n.doubleValue; worst = MAX(worst, n.doubleValue); }
-                NSLog(@"SPIKE {\"test\":\"D page render\",\"scale\":%.0f,\"pagesRendered\":%lu,\"avgMs\":%.0f,\"worstMs\":%.0f}",
-                      scale, (unsigned long)self.renderTimes.count, sum / self.renderTimes.count, worst);
+                double lowSum = 0, fullSum = 0, worst = 0;
+                for (NSArray *pair in self.renderTimes) { lowSum += [pair[0] doubleValue]; fullSum += [pair[1] doubleValue]; worst = MAX(worst, [pair[1] doubleValue]); }
+                NSUInteger n = self.renderTimes.count;
+                NSLog(@"SPIKE {\"test\":\"D page render\",\"scale\":%.0f,\"pagesRendered\":%lu,\"lowResAvgMs\":%.0f,\"fullAvgMs\":%.0f,\"fullWorstMs\":%.0f}",
+                      scale, (unsigned long)n, lowSum / n, fullSum / n, worst);
             }
         });
     });
@@ -227,7 +253,10 @@ static double ResidentMB(void) {
 
 - (void)closeTapped { [self.link invalidate]; [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)resetRendering {
+    self.generation++;
     [self.images removeAllObjects];
+    [self.lowImages removeAllObjects];
+    [self.pending removeAllObjects];
     [self.renderTimes removeAllObjects];
     [self layoutDocument];
 }
@@ -249,9 +278,16 @@ static double ResidentMB(void) {
     [self say:[NSString stringWithFormat:@"jumped; resident %.0f MB", ResidentMB()]];
 }
 
-// Scroll at two pages a second for up to 20 s; record main-thread frame gaps and peak memory.
+// Scroll at half a page a second for up to 20 s; record main-thread frame gaps and peak memory.
+- (void)stopAuto:(NSString *)why {
+    [self.link invalidate];
+    self.link = nil;
+    NSLog(@"SPIKE auto-scroll stopped: %@", why);
+}
+- (void)scrollViewWillBeginDragging:(UIScrollView *)s { if (self.link) [self stopAuto:@"touched"]; }
 - (void)autoTapped {
-    if (!self.pageCount || self.link) return;
+    if (self.link) { [self stopAuto:@"button"]; [self say:@"stopped"]; return; }
+    if (!self.pageCount) return;
     self.stamps = [NSMutableArray array];
     self.warnings = 0;
     self.startMB = ResidentMB();
@@ -266,7 +302,7 @@ static double ResidentMB(void) {
 - (void)autoTick:(CADisplayLink *)l {
     [self.stamps addObject:@(l.timestamp * 1000)];
     CFTimeInterval t = CACurrentMediaTime() - self.autoStart;
-    CGFloat y = t * self.rowHeight * 2;
+    CGFloat y = t * self.rowHeight * 0.5; // a page every 2 seconds
     CGFloat maxY = self.scroll.contentSize.height - self.scroll.bounds.size.height;
     self.peakMB = MAX(self.peakMB, ResidentMB());
     if (self.useBitmaps) {
