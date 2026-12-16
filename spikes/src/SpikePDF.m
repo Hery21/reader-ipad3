@@ -52,6 +52,15 @@ static double ResidentMB(void) {
 @property(nonatomic) CFTimeInterval autoStart;
 @property(nonatomic) double startMB, peakMB, openMs;
 @property(nonatomic) NSInteger warnings;
+// Bitmap mode: whole pages drawn once, off the main thread, into a small cache.
+@property(nonatomic) BOOL useBitmaps;
+@property(nonatomic) CGFloat renderScale;
+@property(nonatomic, strong) NSCache *images;
+@property(nonatomic, strong) NSMutableSet *pending;
+@property(nonatomic, strong) NSMutableArray *renderTimes;
+@property(nonatomic, strong) dispatch_queue_t renderQueue;
+@property(nonatomic) NSInteger visibleFirst, visibleLast;
+@property(nonatomic) NSInteger blankTicks;
 @end
 
 @implementation SpikePDFController
@@ -59,6 +68,12 @@ static double ResidentMB(void) {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor darkGrayColor];
     self.pageViews = [NSMutableDictionary dictionary];
+    self.renderScale = [UIScreen mainScreen].scale;
+    self.images = [NSCache new];
+    self.images.totalCostLimit = 90 * 1024 * 1024;
+    self.pending = [NSMutableSet set];
+    self.renderTimes = [NSMutableArray array];
+    self.renderQueue = dispatch_queue_create("spike.render", DISPATCH_QUEUE_SERIAL);
     self.scroll = [UIScrollView new];
     self.scroll.delegate = self;
     [self.view addSubview:self.scroll];
@@ -66,8 +81,8 @@ static double ResidentMB(void) {
     UIToolbar *bar = [UIToolbar new];
     bar.tag = 1;
     UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
-    NSArray *titles = @[ @"Close", @"Next PDF", @"Page 200", @"Auto-scroll test" ];
-    NSArray *sels = @[ @"closeTapped", @"nextTapped", @"jumpTapped", @"autoTapped" ];
+    NSArray *titles = @[ @"Close", @"Next PDF", @"Page 200", @"Auto-scroll", @"Tiled/Bitmap", @"2x/1x" ];
+    NSArray *sels = @[ @"closeTapped", @"nextTapped", @"jumpTapped", @"autoTapped", @"modeTapped", @"scaleTapped" ];
     NSMutableArray *items = [NSMutableArray array];
     for (NSUInteger i = 0; i < titles.count; i++) {
         [items addObjectsFromArray:@[ [[UIBarButtonItem alloc] initWithTitle:titles[i] style:UIBarButtonItemStylePlain target:self action:NSSelectorFromString(sels[i])], flex ]];
@@ -150,15 +165,82 @@ static double ResidentMB(void) {
     for (NSInteger i = first; i <= last; i++) {
         if (self.pageViews[@(i)]) continue;
         CGRect frame = CGRectMake(0, i * self.rowHeight, self.laidOutWidth, self.pageHeight);
-        SpikePageView *v = [[SpikePageView alloc] initWithFrame:frame page:CGPDFDocumentGetPage(self.doc, i + 1)];
+        UIView *v;
+        if (self.useBitmaps) {
+            UIImageView *iv = [[UIImageView alloc] initWithFrame:frame];
+            iv.backgroundColor = [UIColor whiteColor];
+            iv.image = [self.images objectForKey:@(i)];
+            v = iv;
+        } else {
+            v = [[SpikePageView alloc] initWithFrame:frame page:CGPDFDocumentGetPage(self.doc, i + 1)];
+        }
         [self.scroll addSubview:v];
         self.pageViews[@(i)] = v;
     }
+    self.visibleFirst = first;
+    self.visibleLast = last;
+    if (self.useBitmaps) {
+        for (NSInteger i = MAX(0, first); i <= MIN((NSInteger)self.pageCount - 1, last + 1); i++) [self requestBitmap:i];
+    }
+}
+
+- (void)requestBitmap:(NSInteger)i {
+    if ([self.images objectForKey:@(i)] || [self.pending containsObject:@(i)]) return;
+    [self.pending addObject:@(i)];
+    CGPDFDocumentRef doc = self.doc;
+    CGFloat w = self.laidOutWidth, h = self.pageHeight, scale = self.renderScale;
+    dispatch_async(self.renderQueue, ^{
+        if (i < self.visibleFirst - 1 || i > self.visibleLast + 2) { // scrolled past while queued
+            dispatch_async(dispatch_get_main_queue(), ^{ [self.pending removeObject:@(i)]; });
+            return;
+        }
+        CFTimeInterval t0 = CACurrentMediaTime();
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(w, h), YES, scale);
+        CGContextRef ctx = UIGraphicsGetCurrentContext();
+        CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
+        CGContextFillRect(ctx, CGRectMake(0, 0, w, h));
+        CGContextTranslateCTM(ctx, 0, h);
+        CGContextScaleCTM(ctx, 1, -1);
+        CGPDFPageRef page = CGPDFDocumentGetPage(doc, i + 1);
+        CGContextConcatCTM(ctx, CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, CGRectMake(0, 0, w, h), 0, true));
+        CGContextDrawPDFPage(ctx, page);
+        UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        double ms = (CACurrentMediaTime() - t0) * 1000;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.pending removeObject:@(i)];
+            [self.images setObject:img forKey:@(i) cost:(NSUInteger)(w * h * scale * scale * 4)];
+            [self.renderTimes addObject:@(ms)];
+            UIView *v = self.pageViews[@(i)];
+            if ([v isKindOfClass:[UIImageView class]]) ((UIImageView *)v).image = img;
+            if (self.renderTimes.count % 10 == 0) {
+                double sum = 0, worst = 0;
+                for (NSNumber *n in self.renderTimes) { sum += n.doubleValue; worst = MAX(worst, n.doubleValue); }
+                NSLog(@"SPIKE {\"test\":\"D page render\",\"scale\":%.0f,\"pagesRendered\":%lu,\"avgMs\":%.0f,\"worstMs\":%.0f}",
+                      scale, (unsigned long)self.renderTimes.count, sum / self.renderTimes.count, worst);
+            }
+        });
+    });
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)s { [self layoutPages]; }
 
 - (void)closeTapped { [self.link invalidate]; [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)resetRendering {
+    [self.images removeAllObjects];
+    [self.renderTimes removeAllObjects];
+    [self layoutDocument];
+}
+- (void)modeTapped {
+    self.useBitmaps = !self.useBitmaps;
+    [self resetRendering];
+    [self say:self.useBitmaps ? @"mode: bitmap pages" : @"mode: tiled layer"];
+}
+- (void)scaleTapped {
+    self.renderScale = self.renderScale > 1.5 ? 1 : [UIScreen mainScreen].scale;
+    [self resetRendering];
+    [self say:[NSString stringWithFormat:@"render scale %.0fx", self.renderScale]];
+}
 - (void)nextTapped {
     if (self.files.count > 1) { self.fileIndex++; [self openFile:self.fileIndex]; self.scroll.contentOffset = CGPointZero; }
 }
@@ -174,6 +256,7 @@ static double ResidentMB(void) {
     self.warnings = 0;
     self.startMB = ResidentMB();
     self.peakMB = self.startMB;
+    self.blankTicks = 0;
     self.scroll.contentOffset = CGPointZero;
     self.autoStart = CACurrentMediaTime();
     self.link = [CADisplayLink displayLinkWithTarget:self selector:@selector(autoTick:)];
@@ -186,6 +269,13 @@ static double ResidentMB(void) {
     CGFloat y = t * self.rowHeight * 2;
     CGFloat maxY = self.scroll.contentSize.height - self.scroll.bounds.size.height;
     self.peakMB = MAX(self.peakMB, ResidentMB());
+    if (self.useBitmaps) {
+        CGFloat top = self.scroll.contentOffset.y, bottom = top + self.scroll.bounds.size.height;
+        for (NSNumber *key in self.pageViews) {
+            UIView *v = self.pageViews[key];
+            if (CGRectGetMaxY(v.frame) > top && v.frame.origin.y < bottom && [v isKindOfClass:[UIImageView class]] && !((UIImageView *)v).image) { self.blankTicks++; break; }
+        }
+    }
     if (t > 20 || y >= maxY) {
         [self.link invalidate];
         self.link = nil;
@@ -194,9 +284,9 @@ static double ResidentMB(void) {
         [gaps sortUsingSelector:@selector(compare:)];
         NSUInteger over = 0;
         for (NSNumber *g in gaps) if (g.doubleValue > 34) over++;
-        [self say:[NSString stringWithFormat:@"{\"test\":\"D scroll\",\"pagesPassed\":%.0f,\"frames\":%lu,\"medianMs\":%.0f,\"p95Ms\":%.0f,\"maxMs\":%.0f,\"over34ms\":%lu,\"startMB\":%.0f,\"peakMB\":%.0f,\"memWarnings\":%ld}",
+        [self say:[NSString stringWithFormat:@"{\"test\":\"D scroll\",\"pagesPassed\":%.0f,\"frames\":%lu,\"medianMs\":%.0f,\"p95Ms\":%.0f,\"maxMs\":%.0f,\"over34ms\":%lu,\"startMB\":%.0f,\"peakMB\":%.0f,\"memWarnings\":%ld,\"mode\":\"%@\",\"scale\":%.0f,\"blankFrames\":%ld}",
             y / self.rowHeight, (unsigned long)gaps.count, [gaps[gaps.count / 2] doubleValue], [gaps[(NSUInteger)(gaps.count * 0.95)] doubleValue],
-            [gaps.lastObject doubleValue], (unsigned long)over, self.startMB, self.peakMB, (long)self.warnings]];
+            [gaps.lastObject doubleValue], (unsigned long)over, self.startMB, self.peakMB, (long)self.warnings, self.useBitmaps ? @"bitmap" : @"tiled", self.renderScale, (long)self.blankTicks]];
         return;
     }
     self.scroll.contentOffset = CGPointMake(0, y);

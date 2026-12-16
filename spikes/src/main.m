@@ -53,6 +53,10 @@
     self.web.delegate = self;
     self.web.scalesPageToFit = NO;
     self.web.scrollView.bounces = NO;
+    // Tiles the web view has not painted yet show whatever is behind it: make that the paper colour.
+    self.web.opaque = YES;
+    self.web.backgroundColor = [UIColor whiteColor];
+    self.web.scrollView.backgroundColor = [UIColor whiteColor];
     // The grey bars that grew while swiping were the scroll indicators; a reader draws its own progress.
     self.web.scrollView.showsVerticalScrollIndicator = NO;
     self.web.scrollView.showsHorizontalScrollIndicator = NO;
