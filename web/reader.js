@@ -8,10 +8,11 @@
 
   var Anchor = Reader.Anchor, Layout = Reader.Layout, Position = Reader.Position;
   var root = document.body;
-  var PAD = 24; // space above and below the text in paged mode
+  var PAD = 48; // space above and below the text in paged mode: the top bar and the progress line sit in it
   var config = null, ready = false, screens = 1, step = 1;
   var position = Position.create();
   var settleTimer = null;
+  var held = false; // the app is moving the page on purpose (pre-painting a neighbour): not a reader's move
 
   // One iframe per message: assigning window.location twice in one turn loses the first.
   function post(kind, data) {
@@ -72,15 +73,24 @@
     return range ? Anchor.offsetOf(root, range.startContainer, range.startOffset) : null;
   }
 
-  // Move so that `offset` is on screen; returns the screen (paged) or 0 (scroll).
-  function show(offset) {
+  // Move so that `offset` is on screen; returns the screen (paged) or 0 (scroll). A chapter with no text to find
+  // (a cover that is just an image) goes to its first real page, or its last when `atEnd`.
+  function show(offset, atEnd) {
     var length = textEnd(), at = Math.min(Math.max(0, offset), Math.max(0, length - 1)), rect = null;
     for (var i = 0; i < 200 && at + i < length; i++) { // a character with no box (collapsed whitespace) has no position
       var range = Anchor.rangeFor(root, at + i, at + i + 1);
       var box = range && range.getBoundingClientRect();
       if (box && box.height > 0) { rect = box; break; }
     }
-    if (!rect) return 0;
+    if (!rect) {
+      if (config.paged) {
+        var fallback = Layout.fallbackScreen(atEnd, screens);
+        window.scrollTo(fallback * step, 0);
+        return fallback;
+      }
+      window.scrollTo(0, atEnd ? document.documentElement.scrollHeight : 0);
+      return 0;
+    }
     if (config.paged) {
       var screen = Layout.pageAtX(rect.left + window.pageXOffset, step);
       window.scrollTo(screen * step, 0);
@@ -90,8 +100,8 @@
     return 0;
   }
 
-  function placeAt(offset) {
-    var screen = show(offset);
+  function placeAt(offset, atEnd) {
+    var screen = show(offset, atEnd);
     position.restore(offset, config.paged ? screen : scrollPage());
   }
 
@@ -112,7 +122,7 @@
 
   function settled() {
     settleTimer = null;
-    if (!ready) return;
+    if (!ready || held) return;
     var screen = config.paged ? screenNow() : scrollPage();
     if (config.paged) {
       var kind = Layout.kind(screen, screens);
@@ -137,31 +147,48 @@
     post('tap', { zone: Layout.zoneForTap(event.clientX, window.innerWidth) });
   });
 
+  // A rotation takes the web view a moment: measuring before it has the new size gives the old layout.
+  function whenSized(c, then) {
+    var waited = 0;
+    (function check() {
+      if (Layout.sizeMatches(window.innerWidth, window.innerHeight, c.width, c.height) || waited >= 4000) return then();
+      waited += 50;
+      setTimeout(check, 50);
+    })();
+  }
+
   var api = {
-    // config: { paged, margin, offset (where to start, default 0), atEnd (start on the chapter's last page) }
+    // config: { paged, margin, offset (where to start, default 0), atEnd (start on the chapter's last page),
+    //           width, height (the size the web view should have), gen }
     start: function (c) {
       config = c;
-      ensureLayoutStyle();
-      applyLayout();
       ready = false;
-      if (c.atEnd) {
-        placeAt(Math.max(0, textEnd() - 1));
-        var first = firstVisibleOffset();
-        if (first !== null) position.restore(first, config.paged ? screenNow() : scrollPage());
-      } else {
-        placeAt(c.offset || 0);
-      }
-      ready = true;
-      post('ready', describe());
+      whenSized(c, function () {
+        ensureLayoutStyle();
+        applyLayout();
+        if (c.atEnd) {
+          placeAt(Math.max(0, textEnd() - 1), true);
+          var first = firstVisibleOffset();
+          if (first !== null) position.restore(first, config.paged ? screenNow() : scrollPage());
+        } else {
+          placeAt(c.offset || 0, false);
+        }
+        ready = true;
+        post('ready', describe());
+      });
     },
 
     // After a settings change or a rotation: same text, new layout. The stored anchor decides where we land.
     relayout: function (c) {
       var anchor = position.anchor();
+      ready = false;
       config = c;
-      applyLayout();
-      placeAt(anchor);
-      post('ready', describe());
+      whenSized(c, function () {
+        applyLayout();
+        placeAt(anchor, false);
+        ready = true;
+        post('ready', describe());
+      });
     },
 
     goToOffset: function (offset) { placeAt(offset); post('moved', describe()); },
@@ -171,6 +198,12 @@
       if (!target) return false;
       api.goToOffset(Anchor.offsetOf(root, target, 0));
       return true;
+    },
+
+    // While held, scrolling is the app's own doing and is ignored. Releasing marks wherever the page is as placed.
+    hold: function (on) {
+      held = !!on;
+      if (!held && config && ready) position.placed(config.paged ? screenNow() : scrollPage());
     },
 
     describe: function () { return JSON.stringify(describe()); }

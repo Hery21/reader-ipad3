@@ -50,6 +50,11 @@ static NSString *JSLiteral(NSString *string) {
 @property (nonatomic, strong) NSTimer *saveTimer;
 @property (nonatomic) BOOL opened;
 @property (nonatomic) CGFloat originalBrightness;
+@property (nonatomic, strong) NSTimer *prewarmTimer;
+@property (nonatomic, strong) UIView *prewarmCover;
+@property (nonatomic)
+    NSInteger prewarmStep; // 0 = next page not yet warmed, 1 = previous page, 2 = done
+@property (nonatomic) NSInteger prewarmScreen; // the screen being read when warming began
 @end
 
 @implementation RDReaderViewController
@@ -122,6 +127,8 @@ static NSString *JSLiteral(NSString *string) {
     self.webView.opaque = YES;
     self.webView.alpha = 0;
     [self.view addSubview:self.webView];
+    [self.webView.scrollView.panGestureRecognizer addTarget:self
+                                                     action:@selector(userTouchedPage:)];
 
     self.progressLabel = [UILabel new];
     self.progressLabel.font = [UIFont systemFontOfSize:12];
@@ -188,6 +195,7 @@ static NSString *JSLiteral(NSString *string) {
 }
 
 - (void)dealloc {
+    [self.prewarmTimer invalidate];
     [self.saveTimer invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     self.webView.delegate = nil;
@@ -229,6 +237,8 @@ static NSString *JSLiteral(NSString *string) {
     if (!self.opened)
         return;
     self.webView.alpha = 0; // no half-laid-out page while turning
+    self.webView.frame = CGRectMake(
+        0, 0, size.width, size.height); // resize now, so the page can lay out at the new size
     [coordinator
         animateAlongsideTransition:nil
                         completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
@@ -249,6 +259,8 @@ static NSString *JSLiteral(NSString *string) {
         @"offset" : [NSNumber numberWithUnsignedInteger:offset],
         @"atEnd" : [NSNumber numberWithBool:atEnd],
         @"gen" : [NSNumber numberWithInteger:self.generation],
+        @"width" : [NSNumber numberWithDouble:self.webView.bounds.size.width],
+        @"height" : [NSNumber numberWithDouble:self.webView.bounds.size.height],
     };
 }
 
@@ -341,11 +353,13 @@ static NSString *JSLiteral(NSString *string) {
                          animations:^{
                              self.webView.alpha = 1;
                          }];
+        [self schedulePrewarm];
     } else if ([kind isEqualToString:@"moved"]) {
         self.currentOffset = [info[@"offset"] unsignedIntegerValue];
         self.screens = [info[@"screens"] integerValue];
         [self updateProgressLabel];
         [self scheduleSave];
+        [self schedulePrewarm];
     } else if ([kind isEqualToString:@"advance"]) {
         [self advance:[info[@"direction"] isEqualToString:@"next"] ? 1 : -1];
     } else if ([kind isEqualToString:@"tap"]) {
@@ -434,6 +448,86 @@ static NSString *JSLiteral(NSString *string) {
         [[UINavigationController alloc] initWithRootViewController:contents];
     navigation.modalPresentationStyle = UIModalPresentationFormSheet;
     [self presentViewController:navigation animated:YES completion:nil];
+}
+
+// ---- painting the neighbouring pages ahead of time ----
+// The iPad 3 paints a page only when it scrolls into view, which shows as a slow, blank page after
+// a swipe. Once the reader has rested on a page, jump the web view to the next (then the previous)
+// page and back, hidden behind a snapshot of the current one, so those pages are already painted
+// when the reader swipes to them.
+
+- (void)userTouchedPage:(UIPanGestureRecognizer *)pan {
+    if (pan.state == UIGestureRecognizerStateBegan)
+        [self cancelPrewarm];
+}
+
+- (void)cancelPrewarm {
+    [self.prewarmTimer invalidate];
+    self.prewarmTimer = nil;
+    if (!self.prewarmCover)
+        return;
+    UIScrollView *scroll = self.webView.scrollView;
+    [scroll setContentOffset:CGPointMake(self.prewarmScreen * scroll.bounds.size.width, 0)
+                    animated:NO];
+    [self js:@"Reader.hold(false)"];
+    [self.prewarmCover removeFromSuperview];
+    self.prewarmCover = nil;
+}
+
+- (void)schedulePrewarm {
+    [self cancelPrewarm];
+    self.prewarmStep = 0;
+    if (!self.settings.paged)
+        return;
+    self.prewarmTimer = [NSTimer scheduledTimerWithTimeInterval:0.6
+                                                         target:self
+                                                       selector:@selector(prewarmNeighbour)
+                                                       userInfo:nil
+                                                        repeats:NO];
+}
+
+- (void)prewarmNeighbour {
+    self.prewarmTimer = nil;
+    UIScrollView *scroll = self.webView.scrollView;
+    CGFloat width = scroll.bounds.size.width;
+    if (!self.settings.paged || scroll.isDragging || scroll.isDecelerating || width <= 0 ||
+        self.pendingStart)
+        return;
+    NSInteger current = lround(scroll.contentOffset.x / width);
+    NSInteger target = current + (self.prewarmStep == 0 ? 1 : -1);
+    if (target < 1 ||
+        target > self.screens - 2) { // the empty screens at each end of a chapter need no painting
+        self.prewarmStep++;
+        if (self.prewarmStep < 2)
+            [self prewarmNeighbour];
+        return;
+    }
+    self.prewarmScreen = current;
+    self.prewarmCover = [self.webView snapshotViewAfterScreenUpdates:NO];
+    self.prewarmCover.frame = self.webView.frame;
+    [self.view insertSubview:self.prewarmCover aboveSubview:self.webView];
+    [self js:@"Reader.hold(true)"];
+    CFTimeInterval started = CACurrentMediaTime();
+    [scroll setContentOffset:CGPointMake(target * width, 0) animated:NO];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                       if (!self.prewarmCover)
+                           return; // cancelled
+                       [scroll setContentOffset:CGPointMake(current * width, 0) animated:NO];
+                       [self js:@"Reader.hold(false)"];
+                       [self.prewarmCover removeFromSuperview];
+                       self.prewarmCover = nil;
+                       NSLog(@"RD prewarmed screen %ld (from %ld) in %.0f ms", (long)target,
+                             (long)current, (CACurrentMediaTime() - started) * 1000);
+                       self.prewarmStep++;
+                       if (self.prewarmStep < 2)
+                           self.prewarmTimer =
+                               [NSTimer scheduledTimerWithTimeInterval:0.15
+                                                                target:self
+                                                              selector:@selector(prewarmNeighbour)
+                                                              userInfo:nil
+                                                               repeats:NO];
+                   });
 }
 
 // ---- progress and saving ----
