@@ -41,6 +41,16 @@
     document.head.appendChild(style);
   }
 
+  function setFitRule(css) {
+    var style = document.getElementById('rd-fit');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'rd-fit';
+      document.head.appendChild(style);
+    }
+    style.textContent = css;
+  }
+
   function applyLayout() {
     var w = window.innerWidth, h = window.innerHeight, s = root.style;
     if (config.paged) {
@@ -54,12 +64,14 @@
       s.webkitColumnGap = m.gap + 'px';
       s.webkitColumnFill = 'auto';
       step = m.step;
+      setFitRule(Layout.imageFitCSS(m.bodyWidth, m.bodyHeight));
       window.scrollTo(0, 0);
       var end = textEnd(), last = Anchor.rangeFor(root, Math.max(0, end - 1), end);
       screens = last ? Layout.pageCount(last.getBoundingClientRect().left, window.pageXOffset, step) + 1 : 3;
     } else {
       root.className = '';
       s.cssText = '';
+      setFitRule('');
       step = w;
       screens = 1;
       window.scrollTo(0, 0);
@@ -116,7 +128,13 @@
       chapterPage: config.paged ? Layout.chapterPage(screenNow()) : 0,
       textLength: root.textContent.length,
       scrollY: window.pageYOffset,
-      scrollHeight: document.documentElement.scrollHeight
+      scrollHeight: document.documentElement.scrollHeight,
+      // for diagnosing layout problems on the device
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      pageX: window.pageXOffset,
+      step: step
     };
   }
 

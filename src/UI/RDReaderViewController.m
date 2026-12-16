@@ -340,6 +340,7 @@ static NSString *JSLiteral(NSString *string) {
 }
 
 - (void)handleMessage:(NSString *)kind info:(NSDictionary *)info {
+    NSLog(@"RD page says %@ %@", kind, JSONString(info));
     if ([kind isEqualToString:@"ready"]) {
         self.screens = [info[@"screens"] integerValue];
         self.currentOffset = [info[@"offset"] unsignedIntegerValue];
