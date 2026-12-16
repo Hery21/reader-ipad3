@@ -155,6 +155,25 @@ static BOOL ReadU32(NSData *data, NSUInteger offset, uint32_t *value) {
     return result;
 }
 
+/// Raw deflate into exactly `size` bytes, or nil if the stream is damaged or the size is wrong.
+- (NSData *)inflate:(NSData *)compressed expectedSize:(NSUInteger)size {
+    if (size == 0)
+        return [NSData data];
+    NSMutableData *out = [NSMutableData dataWithLength:size];
+    z_stream stream;
+    memset(&stream, 0, sizeof stream);
+    if (inflateInit2(&stream, -15) != Z_OK)
+        return nil;
+    stream.next_in = (Bytef *)compressed.bytes;
+    stream.avail_in = (uInt)compressed.length;
+    stream.next_out = out.mutableBytes;
+    stream.avail_out = (uInt)size;
+    int status = inflate(&stream, Z_FINISH);
+    uLong produced = stream.total_out;
+    inflateEnd(&stream);
+    return status == Z_STREAM_END && produced == size ? out : nil;
+}
+
 - (NSData *)readEntry:(RDZipEntry *)entry error:(NSError **)error {
     uint32_t signature;
     uint16_t nameLength, extraLength;
@@ -177,6 +196,12 @@ static BOOL ReadU32(NSData *data, NSUInteger offset, uint32_t *value) {
             return nil;
         }
         result = stored;
+    } else if (entry->method == 8) {
+        result = [self inflate:stored expectedSize:entry->uncompressedSize];
+        if (!result) {
+            *error = ZipError(RDZipErrorCorruptEntry, @"Corrupt compressed data");
+            return nil;
+        }
     } else {
         *error = ZipError(RDZipErrorUnsupported, @"Unsupported compression method");
         return nil;

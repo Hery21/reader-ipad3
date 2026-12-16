@@ -67,3 +67,66 @@ RDTest(zipFindsTheEndRecordBehindALongComment) {
     RDZipArchive *archive = [RDZipArchive archiveWithData:zip error:NULL];
     RDAssertEqualObjects(Bytes(@"x"), [archive dataForEntry:@"a" error:NULL]);
 }
+
+static NSString *RepeatedText(void) {
+    NSMutableString *text = [NSMutableString string];
+    for (int i = 0; i < 2000; i++)
+        [text appendFormat:@"Line %d of a chapter that compresses well. ", i];
+    return text;
+}
+
+RDTest(zipReadsADeflatedEntry) {
+    NSString *text = RepeatedText();
+    NSDictionary *entry = @{
+        @"name" : @"ch1.xhtml",
+        @"data" : Bytes(text),
+        @"deflate" : [NSNumber numberWithBool:YES]
+    };
+    NSData *zip = [RDZipBuilder zipWithEntries:@[ entry ] comment:nil];
+    RDAssertTrue(zip.length < Bytes(text).length / 4); // it really is compressed
+    RDZipArchive *archive = [RDZipArchive archiveWithData:zip error:NULL];
+    NSError *error = nil;
+    RDAssertEqualObjects(Bytes(text), [archive dataForEntry:@"ch1.xhtml" error:&error]);
+    RDAssertTrue(error == nil);
+}
+
+RDTest(zipReadsStoredAndDeflatedEntriesTogether) {
+    NSDictionary *deflated = @{
+        @"name" : @"b",
+        @"data" : Bytes(RepeatedText()),
+        @"deflate" : [NSNumber numberWithBool:YES]
+    };
+    NSData *zip =
+        [RDZipBuilder zipWithEntries:@[ Entry(@"a", @"first"), deflated, Entry(@"c", @"last") ]
+                             comment:nil];
+    RDZipArchive *archive = [RDZipArchive archiveWithData:zip error:NULL];
+    RDAssertEqualObjects(Bytes(@"last"), [archive dataForEntry:@"c" error:NULL]);
+    RDAssertEqualObjects(Bytes(RepeatedText()), [archive dataForEntry:@"b" error:NULL]);
+    RDAssertEqualObjects(Bytes(@"first"), [archive dataForEntry:@"a" error:NULL]);
+}
+
+RDTest(zipDetectsAChangedStoredByte) {
+    NSMutableData *zip = [[RDZipBuilder zipWithEntries:@[ Entry(@"a", @"hello") ]
+                                               comment:nil] mutableCopy];
+    // The stored bytes follow the 30-byte local header and the 1-byte name.
+    ((uint8_t *)zip.mutableBytes)[31] ^= 0xFF;
+    RDZipArchive *archive = [RDZipArchive archiveWithData:zip error:NULL];
+    NSError *error = nil;
+    RDAssertTrue([archive dataForEntry:@"a" error:&error] == nil);
+    RDAssertEqualInt(RDZipErrorCorruptEntry, error.code);
+}
+
+RDTest(zipDetectsACorruptDeflateStream) {
+    NSDictionary *entry = @{
+        @"name" : @"a",
+        @"data" : Bytes(RepeatedText()),
+        @"deflate" : [NSNumber numberWithBool:YES]
+    };
+    NSMutableData *zip = [[RDZipBuilder zipWithEntries:@[ entry ] comment:nil] mutableCopy];
+    for (int i = 40; i < 80; i++)
+        ((uint8_t *)zip.mutableBytes)[i] ^= 0x5A;
+    RDZipArchive *archive = [RDZipArchive archiveWithData:zip error:NULL];
+    NSError *error = nil;
+    RDAssertTrue([archive dataForEntry:@"a" error:&error] == nil);
+    RDAssertEqualInt(RDZipErrorCorruptEntry, error.code);
+}
