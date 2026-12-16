@@ -89,6 +89,7 @@
         [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(spikeHighlight:)],
         [[UIMenuItem alloc] initWithTitle:@"Note" action:@selector(spikeNote:)],
     ];
+    [self probeMediaFolder];
     NSURL *url = [[NSBundle mainBundle] URLForResource:@"chapter" withExtension:@"html"];
     [self.web loadRequest:[NSURLRequest requestWithURL:url]];
 }
@@ -104,6 +105,18 @@
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)c {
     [super viewWillTransitionToSize:size withTransitionCoordinator:c];
     [c animateAlongsideTransition:nil completion:^(id ctx) { [self js:@"Spike.rotated()"]; }];
+}
+
+// Can the sandboxed app see files that afcclient puts in the iPad's media folder? (import route)
+- (void)probeMediaFolder {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSError *err = nil;
+    NSArray *list = [fm contentsOfDirectoryAtPath:@"/var/mobile/Media/Downloads" error:&err];
+    NSData *data = [NSData dataWithContentsOfFile:@"/var/mobile/Media/Downloads/HelloPad.ipa"];
+    NSError *werr = nil;
+    BOOL wrote = [@"x" writeToFile:@"/var/mobile/Media/Downloads/spike-write-test.txt" atomically:YES encoding:NSUTF8StringEncoding error:&werr];
+    NSLog(@"SPIKE {\"test\":\"media folder\",\"listed\":%lu,\"listError\":\"%@\",\"readBytes\":%lu,\"wrote\":%d,\"writeError\":\"%@\"}",
+          (unsigned long)list.count, err.localizedDescription ?: @"", (unsigned long)data.length, wrote, werr.localizedDescription ?: @"");
 }
 
 - (NSString *)js:(NSString *)code { return [self.web stringByEvaluatingJavaScriptFromString:code]; }
