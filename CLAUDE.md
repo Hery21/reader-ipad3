@@ -8,7 +8,7 @@ A personal book-reader app for the user's own **iPad 3 (3rd gen, Apple A5X, 32-b
 
 ## Where we are
 
-We are in the **design** stage. **The feasibility test passed (Dec 16 2026):** HelloPad, built on Linux with Theos, runs on the iPad and shows "Running iOS 9.3.6". The working install route is jailbreak + AppSync, not a free Apple ID: see "Feasibility test results". The design is approved (**`docs/design.md`**) and the plan is written (**`docs/plan.md`**). Next: M1, the spikes. The user asked for best practice, good code convention and **TDD**: the plan's "How we work" section is binding.
+We are in the **design** stage. **The feasibility test passed (Dec 16 2026):** HelloPad, built on Linux with Theos, runs on the iPad and shows "Running iOS 9.3.6". The working install route is jailbreak + AppSync, not a free Apple ID: see "Feasibility test results". The design is approved (**`docs/design.md`**) and the plan is written (**`docs/plan.md`**). **M1 (spikes) is done**: results are in `docs/design.md` §5 (native paging, bitmap PDF pages, media-folder inbox `/var/mobile/Media/451/Inbox/`, reading-position rule). The `spikes/` app is throwaway and is deleted when M2 starts (git history keeps it). Next: M2, Core logic. The user asked for best practice, good code convention and **TDD**: the plan's "How we work" section is binding.
 
 **M0 (test harness, repo restructure) is done.** The repo is now the Reader app skeleton:
 

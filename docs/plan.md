@@ -66,22 +66,21 @@ samples/               real books and PDFs, gitignored
 4. Rename HelloPad into the `Reader` app (done) (`dev.local.reader`, a placeholder; see design §7). Move the code into `src/`. Keep `build-ipa.sh`. Add `.clang-format`, `make format-check`, `docs/device-checklist.md` (empty headings).
 5. A deploy script `deploy.sh`: build, `ideviceinstaller install`.
 
-### M1: spikes (design §5), before any real feature
-Throwaway code in `spikes/`, deleted or folded in afterwards. The goal is to find out whether the design holds. Outcomes get written into design.md.
-1. **Anchoring logic (TDD, `web/anchor.js`):** text offset ↔ DOM range. Tests: offset stays correct across inline tags, multiple text nodes, whitespace, and after wrapping a range in a highlight span.
-2. **Spike A, paged mode:** CSS columns plus JS paging on the iPad with a long real chapter. Measure smoothness and whether text selection works.
-3. **Spike B, selection menu:** do Highlight and Note appear beside Define in `UIMenuController` on iOS 9?
-4. **Spike C, anchoring on device:** a highlight survives a font-size change and rotation.
-5. **Spike D, large PDF:** a 300-page image-heavy PDF with tiled rendering. Watch scroll smoothness and memory warnings.
+### M1: spikes (done, see design.md §5 for the results)
+Built `web/anchor.js` and `web/position.js` test-first (15 passing tests), plus a throwaway `Spikes` app with an unattended **Run all** suite. All four spikes passed with design changes, none of them a blocker. Decision gate: approved by the user before M2 (see below).
 
-**Decision gate:** I report the results and propose any design change. You approve before M2. If Spike A fails, the fallback is JS-measured pagination (design §5).
+Carried into later milestones:
+- **M3:** native `UIScrollView` paging, page count from the last visible character, paper-coloured web view, no scroll indicators or tap highlight, `<html>` clickable, a relayout hides the page for about 250 ms, and a layout change clears the selection. Reading position follows `web/position.js`.
+- **M5:** the USB inbox is `/var/mobile/Media/451/Inbox/`, not `afcclient --documents` (refused for this app).
+- **M6:** whole-page bitmaps, one serial render queue that draws the visible page first and drops stale work, retained pages and generation tokens, 1x scale by default. Expect about 0.7 s per image-heavy page.
+- **M2 onward:** keep a "Run tests" row in a debug settings section that runs the device-only checks and logs JSON. It replaces typing results into chat.
 
 ### M2: Core logic (host TDD, no UI)
 Each item starts from a failing test, using fixtures in `tests/fixtures/`.
 1. `RDSHA1`: tested against the known test vectors (empty string, `abc`, the long one, a million `a`s).
 2. `RDZipArchive`: list entries, read stored and deflated entries, reject a truncated file, a bad CRC and an entry path that escapes the destination (`../`).
 3. `RDEPUBPackage`: container.xml to OPF path, then metadata, manifest, spine, cover, and the TOC from NCX and from `nav.xhtml`. Errors for a missing OPF, a spine item missing from the manifest, and a non-EPUB zip.
-4. `RDLocation` and progress maths: spine index plus offset to a percentage and back, and clamping.
+4. `RDLocation` and progress maths: spine index plus offset to a percentage and back, and clamping. The "anchor only moves when the reader moves" rule already exists as `web/position.js`; Core stores the anchor it hands over.
 5. `RDAnnotationStore`: round-trip JSON, atomic writes, an unknown file version is rejected without clobbering the file, a corrupt file moves aside to `.bad` and the store starts empty, and highlight, note and bookmark CRUD.
 6. `RDLibrary`: `library.json` and import. Same file imported twice is the same book, a missing original file is handled, and sort orders.
 
