@@ -4,6 +4,8 @@
 #import "RDContentsViewController.h"
 #import "RDEPUBPackage.h"
 #import "RDLocation.h"
+#import "RDPageKey.h"
+#import "RDPageStore.h"
 #import "RDReaderSettings.h"
 #import "RDZipArchive.h"
 
@@ -55,8 +57,9 @@ static NSString *JSLiteral(NSString *string) {
 @property (nonatomic)
     NSInteger prewarmStep; // 0 = next page not yet warmed, 1 = previous page, 2 = done
 @property (nonatomic) NSInteger prewarmScreen; // the screen being read when warming began
-@property (nonatomic, strong)
-    NSCache *snapshots; // screen number -> picture of that page, for the current layout
+@property (nonatomic, strong) RDPageStore *pageStore;
+@property (nonatomic, strong) UIImageView *arrivalCover;
+@property (nonatomic) BOOL pageFolderTidied;
 @property (nonatomic, strong)
     NSMutableDictionary *overlays; // screen number -> picture view laid over the live page
 @property (nonatomic, strong) NSTimer *overlayTimer;
@@ -126,6 +129,10 @@ static NSString *JSLiteral(NSString *string) {
     self.settings = [RDReaderSettings settingsFromDictionary:[[NSUserDefaults standardUserDefaults]
                                                                  dictionaryForKey:kSettingsKey]];
     self.originalBrightness = [UIScreen mainScreen].brightness;
+    NSString *caches =
+        NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    self.pageStore =
+        [[RDPageStore alloc] initWithRootPath:[caches stringByAppendingPathComponent:@"Pages"]];
 
     self.webView = [[UIWebView alloc] initWithFrame:self.view.bounds];
     self.webView.delegate = self;
@@ -366,6 +373,7 @@ static NSString *JSLiteral(NSString *string) {
             self.pendingFragment = nil;
         }
         [self updateProgressLabel];
+        [self scheduleArrivalCoverRemoval];
         [UIView animateWithDuration:0.12
                          animations:^{
                              self.webView.alpha = 1;
@@ -400,6 +408,10 @@ static NSString *JSLiteral(NSString *string) {
         [self relayout]; // back onto the real first/last page
         return;
     }
+    UIImage *picture = [self pictureForChapter:target page:direction > 0 ? 0 : RDPageLast];
+    NSLog(@"RD moving to chapter %ld: %@", (long)target,
+          picture ? @"showing its saved picture" : @"no saved picture yet");
+    [self showArrivalCover:picture];
     [self loadChapter:(NSUInteger)target offset:0 atEnd:direction < 0 fragment:nil];
 }
 
@@ -470,11 +482,14 @@ static NSString *JSLiteral(NSString *string) {
 
 // ---- keeping pictures of the pages ----
 // The iPad 3 paints a page only when it scrolls into view and forgets it again, so every swipe
-// showed a blank page that filled in slowly. So the app keeps its own picture of each page it has
-// seen: once the reader has rested on a page, it briefly jumps to the next and previous pages
-// (hidden behind a snapshot of the current one) to let them paint, takes a picture of each, and
-// lays those pictures over the neighbouring pages. A swipe then shows the picture at once while the
-// live page finishes painting underneath.
+// showed a blank page that filled in slowly. So the app keeps a picture of every page it has seen,
+// in memory and on disk (RDPageStore), filed by book, layout, screen size, chapter and page.
+// Pictures are laid over the pages either side of the one being read, and the empty screen at the
+// end of a chapter shows the next chapter's first page (or the previous chapter's last page before
+// it), so a swipe, even into another chapter, shows a finished page at once while the live page
+// paints underneath. To get the neighbours painted at all, the app rests on a page, then briefly
+// jumps to the next and previous page behind a snapshot of the current one, takes their pictures,
+// and returns.
 
 - (void)resetSnapshots {
     [self.prewarmTimer invalidate];
@@ -484,27 +499,74 @@ static NSString *JSLiteral(NSString *string) {
     for (UIView *overlay in self.overlays.allValues)
         [overlay removeFromSuperview];
     self.overlays = [NSMutableDictionary dictionary];
-    self.snapshots = [NSCache new];
-    self.snapshots.totalCostLimit = 64 * 1024 * 1024;
 }
 
-/// A picture of what the web view shows now, filed under `screen`.
+- (NSString *)layoutKey {
+    return [self.settings layoutKey];
+}
+
+- (NSString *)pageKeyForChapter:(NSUInteger)chapter page:(NSInteger)page {
+    CGSize size = self.webView.bounds.size;
+    return [RDPageKey pathForBook:self.book.identifier
+                           layout:[self layoutKey]
+                            width:size.width
+                           height:size.height
+                          chapter:chapter
+                             page:page];
+}
+
+/// The saved picture of a page of this chapter (page 0...) or of the neighbouring chapters
+/// (RDPageLast / 0), if any.
+- (UIImage *)pictureForChapter:(NSInteger)chapter page:(NSInteger)page {
+    if (chapter < 0 || chapter >= (NSInteger)self.package.spine.count)
+        return nil;
+    return [self.pageStore imageForKey:[self pageKeyForChapter:(NSUInteger)chapter page:page]];
+}
+
+/// The picture for a screen of the strip: a real page of this chapter, or an end screen showing the
+/// neighbour.
+- (UIImage *)pictureForScreen:(NSInteger)screen {
+    if (screen <= 0)
+        return [self pictureForChapter:(NSInteger)self.chapterIndex - 1 page:RDPageLast];
+    if (screen >= self.screens - 1)
+        return [self pictureForChapter:(NSInteger)self.chapterIndex + 1 page:0];
+    return [self pictureForChapter:(NSInteger)self.chapterIndex page:screen - 1];
+}
+
+/// A picture of what the web view shows now, filed as `screen` of this chapter (and as the last
+/// page if it is).
 - (void)cacheScreen:(NSInteger)screen {
-    if (screen < 1 || screen > self.screens - 2 || [self.snapshots objectForKey:@(screen)])
+    if (screen < 1 || screen > self.screens - 2)
         return;
+    NSString *key = [self pageKeyForChapter:self.chapterIndex page:screen - 1];
+    BOOL isLast = screen == self.screens - 2;
+    NSString *lastKey = [self pageKeyForChapter:self.chapterIndex page:RDPageLast];
+    if ([self.pageStore hasImageForKey:key] && (!isLast || [self.pageStore hasImageForKey:lastKey]))
+        return;
+    if (!self.pageFolderTidied) { // a different layout's pictures are of no use: keep the disk use
+                                  // bounded
+        self.pageFolderTidied = YES;
+        CGSize size = self.webView.bounds.size;
+        NSString *layoutFolder = [RDPageKey layoutFolderForBook:self.book.identifier
+                                                         layout:[self layoutKey]
+                                                          width:size.width
+                                                         height:size.height];
+        [self.pageStore
+            removeOtherLayoutsInBookFolder:[layoutFolder stringByDeletingLastPathComponent]
+                                   keeping:layoutFolder];
+    }
     CGSize size = self.webView.bounds.size;
     UIGraphicsBeginImageContextWithOptions(size, YES, 0);
     [self.webView drawViewHierarchyInRect:CGRectMake(0, 0, size.width, size.height)
                        afterScreenUpdates:NO];
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
-    CGFloat scale = image.scale;
-    [self.snapshots setObject:image
-                       forKey:@(screen)
-                         cost:(NSUInteger)(size.width * size.height * scale * scale * 4)];
+    [self.pageStore storeImage:image forKey:key];
+    if (isLast)
+        [self.pageStore storeImage:image forKey:lastKey];
 }
 
-/// Pictures over the pages either side of the current one, taken away again from the current one
+/// Pictures over the screens either side of the current one, taken away again from the current one
 /// once it has had time to paint for real.
 - (void)refreshOverlays {
     UIScrollView *scroll = self.webView.scrollView;
@@ -519,8 +581,8 @@ static NSString *JSLiteral(NSString *string) {
         }
     }
     for (NSInteger screen = current - 1; screen <= current + 1; screen += 2) {
-        UIImage *image = [self.snapshots objectForKey:@(screen)];
-        if (!image || self.overlays[@(screen)])
+        UIImage *image = self.overlays[@(screen)] ? nil : [self pictureForScreen:screen];
+        if (!image)
             continue;
         UIImageView *picture = [[UIImageView alloc] initWithImage:image];
         picture.frame = CGRectMake(screen * width, 0, width, height);
@@ -541,6 +603,38 @@ static NSString *JSLiteral(NSString *string) {
     NSNumber *key = @(lround(scroll.contentOffset.x / MAX(1, scroll.bounds.size.width)));
     [self.overlays[key] removeFromSuperview];
     [self.overlays removeObjectForKey:key];
+}
+
+/// While a new chapter loads, its picture (if we have one) stands in for it, so crossing a chapter
+/// boundary shows the page you are turning to straight away.
+- (void)showArrivalCover:(UIImage *)picture {
+    [self.arrivalCover removeFromSuperview];
+    self.arrivalCover = nil;
+    if (!picture)
+        return;
+    self.arrivalCover = [[UIImageView alloc] initWithImage:picture];
+    self.arrivalCover.frame = self.webView.frame;
+    [self.view insertSubview:self.arrivalCover aboveSubview:self.webView];
+}
+
+- (void)scheduleArrivalCoverRemoval {
+    if (!self.arrivalCover)
+        return;
+    UIView *cover = self.arrivalCover;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                       if (self.arrivalCover != cover)
+                           return;
+                       [UIView animateWithDuration:0.15
+                           animations:^{
+                               cover.alpha = 0;
+                           }
+                           completion:^(BOOL finished) {
+                               [cover removeFromSuperview];
+                               if (self.arrivalCover == cover)
+                                   self.arrivalCover = nil;
+                           }];
+                   });
 }
 
 - (void)userTouchedPage:(UIPanGestureRecognizer *)pan {
@@ -584,7 +678,7 @@ static NSString *JSLiteral(NSString *string) {
     [self cacheScreen:current]; // the page being read is painted: keep a picture of it too
     NSInteger target = current + (self.prewarmStep == 0 ? 1 : -1);
     if (target < 1 || target > self.screens - 2 ||
-        [self.snapshots objectForKey:@(target)]) { // an empty end screen, or already kept
+        [self pictureForScreen:target]) { // an empty end screen, or already kept
         self.prewarmStep++;
         if (self.prewarmStep < 2)
             [self prewarmNeighbour];
