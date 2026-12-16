@@ -13,6 +13,7 @@
 	<key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>MinimumOSVersion</key><string>9.0</string>
+	<key>UIFileSharingEnabled</key><true/>
 	<key>UIDeviceFamily</key><array><integer>2</integer></array>
 	<key>UIRequiredDeviceCapabilities</key><array><string>armv7</string></array>
 	<key>UISupportedInterfaceOrientations~ipad</key>

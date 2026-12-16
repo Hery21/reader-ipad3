@@ -20,6 +20,9 @@
 - (void)spikeNote:(id)sender { self.onMenu(@"note"); }
 @end
 
+@interface SpikePDFController : UIViewController
+@end
+
 @interface SpikeController : UIViewController <UIWebViewDelegate>
 @property(nonatomic, strong) UIToolbar *bar;
 @property(nonatomic, strong) SpikeWebView *web;
@@ -36,8 +39,8 @@
     self.view.backgroundColor = [UIColor whiteColor];
     self.bar = [UIToolbar new];
     UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
-    NSArray *titles = @[ @"Scroll", @"CSS paged", @"Native paged", @"A-", @"A+", @"Turn test" ];
-    NSArray *actions = @[ @"scroll", @"paged", @"native", @"smaller", @"larger", @"turns" ];
+    NSArray *titles = @[ @"Scroll", @"CSS paged", @"Native paged", @"A-", @"A+", @"Turn test", @"PDF" ];
+    NSArray *actions = @[ @"scroll", @"paged", @"native", @"smaller", @"larger", @"turns", @"pdf" ];
     NSMutableArray *items = [NSMutableArray array];
     for (NSUInteger i = 0; i < titles.count; i++) {
         UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithTitle:titles[i] style:UIBarButtonItemStylePlain target:self action:NSSelectorFromString([actions[i] stringByAppendingString:@"Tapped"])];
@@ -150,6 +153,7 @@
     [self js:@"Spike.setMode('native')"];
 }
 
+- (void)pdfTapped { [self presentViewController:[SpikePDFController new] animated:YES completion:nil]; }
 - (void)smallerTapped { [self js:@"Spike.setFont(-2)"]; }
 - (void)largerTapped { [self js:@"Spike.setFont(2)"]; }
 - (void)turnsTapped { [self js:@"Spike.turnTest()"]; }

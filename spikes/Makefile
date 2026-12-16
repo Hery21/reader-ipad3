@@ -4,7 +4,7 @@ ARCHS := armv7
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = Spikes
-Spikes_FILES = src/main.m
+Spikes_FILES = src/main.m src/SpikePDF.m
 Spikes_FRAMEWORKS = UIKit
 Spikes_CFLAGS = -fobjc-arc
 
