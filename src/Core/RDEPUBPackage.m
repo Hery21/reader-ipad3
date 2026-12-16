@@ -15,6 +15,55 @@ static NSString *Trimmed(NSString *string) {
     return trimmed.length ? trimmed : nil;
 }
 
+NSString *RDEPUBResolvePath(NSString *basePath, NSString *href) {
+    NSString *reference = href;
+    for (NSString *separator in @[ @"#", @"?" ]) {
+        NSRange range = [reference rangeOfString:separator];
+        if (range.location != NSNotFound)
+            reference = [reference substringToIndex:range.location];
+    }
+    if (!reference.length)
+        return nil;
+    NSRange colon = [reference rangeOfString:@":"];
+    NSRange slash = [reference rangeOfString:@"/"];
+    if (colon.location != NSNotFound &&
+        (slash.location == NSNotFound || colon.location < slash.location))
+        return nil; // a URL scheme
+    NSString *decoded = [reference stringByRemovingPercentEncoding];
+    if (!decoded)
+        return nil;
+
+    NSMutableArray *parts = [NSMutableArray array];
+    if (![decoded hasPrefix:@"/"]) {
+        for (NSString *part in
+             [[basePath stringByDeletingLastPathComponent] componentsSeparatedByString:@"/"]) {
+            if (part.length)
+                [parts addObject:part];
+        }
+    }
+    for (NSString *part in [decoded componentsSeparatedByString:@"/"]) {
+        if (!part.length || [part isEqualToString:@"."])
+            continue;
+        if ([part isEqualToString:@".."]) {
+            if (!parts.count)
+                return nil;
+            [parts removeLastObject];
+        } else {
+            [parts addObject:part];
+        }
+    }
+    return parts.count ? [parts componentsJoinedByString:@"/"] : nil;
+}
+
+NSString *RDEPUBFragmentOfHref(NSString *href) {
+    NSRange hash = [href rangeOfString:@"#"];
+    if (hash.location == NSNotFound)
+        return nil;
+    NSString *fragment =
+        [[href substringFromIndex:hash.location + 1] stringByRemovingPercentEncoding];
+    return fragment.length ? fragment : nil;
+}
+
 @implementation RDEPUBPackage
 
 @synthesize title = _title;

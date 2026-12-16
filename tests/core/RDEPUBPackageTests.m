@@ -104,3 +104,40 @@ RDTest(epubWhoseXMLIsNotAPackageIsInvalid) {
     RDAssertTrue([RDEPUBPackage packageWithArchive:archive error:&error] == nil);
     RDAssertEqualInt(RDEPUBErrorInvalidPackage, error.code);
 }
+
+RDTest(pathResolutionIsRelativeToTheBaseFileFolder) {
+    RDAssertEqualObjects(@"OEBPS/ch1.xhtml", RDEPUBResolvePath(@"OEBPS/content.opf", @"ch1.xhtml"));
+    RDAssertEqualObjects(@"a/b.xhtml", RDEPUBResolvePath(@"content.opf", @"a/b.xhtml"));
+    RDAssertEqualObjects(@"OEBPS/text/ch1.xhtml",
+                         RDEPUBResolvePath(@"OEBPS/content.opf", @"./text/ch1.xhtml"));
+    RDAssertEqualObjects(@"OEBPS/img/a.png",
+                         RDEPUBResolvePath(@"OEBPS/text/ch.xhtml", @"../img/a.png"));
+    RDAssertEqualObjects(@"shared/x.xhtml",
+                         RDEPUBResolvePath(@"OEBPS/content.opf", @"../shared/x.xhtml"));
+}
+
+RDTest(pathResolutionDecodesPercentEscapesAndDropsFragments) {
+    RDAssertEqualObjects(@"OEBPS/my chapter.xhtml",
+                         RDEPUBResolvePath(@"OEBPS/content.opf", @"my%20chapter.xhtml"));
+    RDAssertEqualObjects(@"OEBPS/ch1.xhtml",
+                         RDEPUBResolvePath(@"OEBPS/nav.xhtml", @"ch1.xhtml#sec2"));
+    RDAssertEqualObjects(@"OEBPS/ch1.xhtml",
+                         RDEPUBResolvePath(@"OEBPS/nav.xhtml", @"ch1.xhtml?v=2"));
+    RDAssertEqualObjects(@"sec2", RDEPUBFragmentOfHref(@"ch1.xhtml#sec2"));
+    RDAssertTrue(RDEPUBFragmentOfHref(@"ch1.xhtml") == nil);
+    RDAssertTrue(RDEPUBFragmentOfHref(@"ch1.xhtml#") == nil);
+}
+
+RDTest(pathResolutionTreatsALeadingSlashAsTheArchiveRoot) {
+    RDAssertEqualObjects(@"OEBPS/a.xhtml", RDEPUBResolvePath(@"x/y.opf", @"/OEBPS/a.xhtml"));
+}
+
+RDTest(pathResolutionRefusesPathsThatEscapeOrLeaveTheBook) {
+    RDAssertTrue(RDEPUBResolvePath(@"OEBPS/content.opf", @"../../etc/passwd") == nil);
+    RDAssertTrue(RDEPUBResolvePath(@"content.opf", @"../x") == nil);
+    RDAssertTrue(RDEPUBResolvePath(@"OEBPS/content.opf", @"http://example.com/a.xhtml") == nil);
+    RDAssertTrue(RDEPUBResolvePath(@"OEBPS/content.opf", @"mailto:a@b.c") == nil);
+    RDAssertTrue(RDEPUBResolvePath(@"OEBPS/content.opf", @"") == nil);
+    RDAssertTrue(RDEPUBResolvePath(@"OEBPS/content.opf", @"#top") == nil);
+    RDAssertTrue(RDEPUBResolvePath(@"OEBPS/content.opf", @"..") == nil);
+}

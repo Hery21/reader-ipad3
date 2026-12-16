@@ -12,6 +12,14 @@ typedef NS_ENUM(NSInteger, RDEPUBError) {
     RDEPUBErrorInvalidPackage, ///< the package file is unreadable or has no usable spine
 };
 
+/// The archive path that `href` names when found in the file at `basePath`, or nil if it is empty,
+/// external (has a scheme), or climbs out of the archive. Percent escapes are decoded and any
+/// `#fragment` or `?query` is dropped; a leading "/" means the archive root.
+FOUNDATION_EXPORT NSString *_Nullable RDEPUBResolvePath(NSString *basePath, NSString *href);
+
+/// The part of `href` after "#", or nil if there is none.
+FOUNDATION_EXPORT NSString *_Nullable RDEPUBFragmentOfHref(NSString *href);
+
 /// What an EPUB says about itself: metadata, reading order, cover and table of contents.
 /// All paths are paths inside the zip archive.
 @interface RDEPUBPackage : NSObject {
