@@ -6,11 +6,17 @@
   var mode = 'scroll', page = 0, pages = 1, fontPx = 20, highlights = [], busy = false;
   // The reading position is stored, not re-read from the screen: a page starts at or before the
   // text you were reading, so re-reading it after each relayout drifts backwards.
-  var anchor = 0, quietUntil = 0;
-  function userMoved() { if (Date.now() >= quietUntil) anchor = firstVisibleOffset(); }
+  var position = Reader.Position.create();
+  function currentPage() { return mode === 'native' ? Math.round(window.pageXOffset / pageWidth()) : page; }
+  function userMoved() { position.moved(currentPage(), firstVisibleOffset()); }
 
+  // One iframe per message: assigning window.location twice in one turn loses the first.
   function post(kind, data) {
-    window.location = 'spike://' + kind + '?' + encodeURIComponent(JSON.stringify(data));
+    var frame = document.createElement('iframe');
+    frame.style.display = 'none';
+    frame.src = 'spike://' + kind + '?' + encodeURIComponent(JSON.stringify(data));
+    document.documentElement.appendChild(frame);
+    setTimeout(function () { document.documentElement.removeChild(frame); }, 0);
   }
   function pageWidth() { return window.innerWidth; }
 
@@ -100,18 +106,19 @@
   function relayout(label) {
     var sel = window.getSelection();
     var saved = sel.rangeCount && !sel.isCollapsed ? Anchor.offsetsOf(root, sel.getRangeAt(0)) : null;
-    var before = anchor, ms = layout();
-    quietUntil = Date.now() + 800; // ignore the scroll events our own repositioning causes
+    var before = position.anchor(), ms = layout();
+    root.style.visibility = 'hidden'; // no flash of the wrong page while the scroll view catches up
     unwrapAll(); highlights.forEach(function (h) { wrap(h.start, h.end); });
     goToOffset(before);
     // The native selection overlay does not reflow, and re-creating the range did not move it,
     // so a layout change just clears the selection.
     if (saved) sel.removeAllRanges();
+    position.placed(currentPage());
     var after = firstVisibleOffset(), v = verify();
-    quietUntil = Date.now() + 800;
+    setTimeout(function () { root.style.visibility = ''; }, 250);
     post('probe', { wantPage: page, pages: pages, cleared: !!saved, mode: mode });
     post('result', { test: 'C ' + label, layoutMs: Math.round(ms), pages: pages,
-      anchor: before, firstVisible: after, drift: Math.abs(after - before), highlights: v.ok + '/' + v.total, spans: v.spans, bad: v.bad });
+      anchor: before, anchorText: root.textContent.substr(before, 18), pageStartText: root.textContent.substr(after, 18), drift: Math.abs(after - before), highlights: v.ok + '/' + v.total, spans: v.spans, bad: v.bad });
   }
 
   window.Spike = {

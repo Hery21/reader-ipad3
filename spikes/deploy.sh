@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export THEOS="${THEOS:-$HOME/theos}"
 node make-chapter.js "${1:-12000}"
-cp ../web/anchor.js Resources/anchor.js
+cp ../web/anchor.js ../web/position.js Resources/
 make clean >/dev/null
 make FINALPACKAGE=1 2>&1 | grep -v 'built for iOS Simulator'
 rm -rf Payload Spikes.ipa && mkdir Payload

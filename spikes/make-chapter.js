@@ -30,6 +30,6 @@ for (let count = 0; count < total; ) {
 const page = '<!DOCTYPE html>\n<html><head><meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">' +
   '<title>Spike chapter</title></head><body>\n' + html +
-  '<script src="anchor.js"></script><script src="spike.js"></script></body></html>\n';
+  '<script src="anchor.js"></script><script src="position.js"></script><script src="spike.js"></script></body></html>\n';
 fs.writeFileSync(path.join(__dirname, 'Resources', 'chapter.html'), page);
 console.log('chapter.html:', page.length, 'bytes');
