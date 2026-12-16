@@ -72,3 +72,22 @@ test('a screen outside the strip is treated as the nearest end', () => {
   assert.equal(Layout.kind(9, 5), 'after');
   assert.equal(Layout.chapterPage(0), 0);
 });
+
+test('a chapter with no text lands on its first real page, or its last when arriving from the end', () => {
+  assert.equal(Layout.fallbackScreen(false, 5), 1);
+  assert.equal(Layout.fallbackScreen(true, 5), 3);
+  assert.equal(Layout.fallbackScreen(false, 3), 1); // one real page
+  assert.equal(Layout.fallbackScreen(true, 3), 1);
+  assert.equal(Layout.fallbackScreen(true, 2), 1); // a broken measure still lands on a real page
+  assert.equal(Layout.fallbackScreen(false, 0), 1);
+});
+
+test('the web view counts as resized when it is within a pixel of the wanted size', () => {
+  assert.equal(Layout.sizeMatches(1024, 768, 1024, 768), true);
+  assert.equal(Layout.sizeMatches(1024, 768, 1023.6, 768.4), true);
+  assert.equal(Layout.sizeMatches(768, 1004, 1024, 768), false); // still the portrait size
+  assert.equal(Layout.sizeMatches(1024, 1004, 1024, 768), false); // only the width has caught up
+  assert.equal(Layout.sizeMatches(768, 768, 1024, 768), false); // the height already matches, the width does not
+  assert.equal(Layout.sizeMatches(1030, 768, 1024, 768), false); // close is not the same size
+  assert.equal(Layout.sizeMatches(1024, 768, 0, 0), true); // no size asked for: nothing to wait for
+});

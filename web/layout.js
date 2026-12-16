@@ -43,6 +43,19 @@
     return 'page';
   };
 
+  // The screen to show when a chapter has no text to position by (a cover that is only an image): its first real
+  // page, or its last when arriving from the end. Never a sentinel.
+  Layout.fallbackScreen = function (atEnd, screens) {
+    return atEnd ? Math.max(1, screens - 2) : 1;
+  };
+
+  // True when the page has caught up with the size the app gave the web view. A rotation takes the web view a
+  // moment, and measuring before then gives the old layout. A size of 0 means nothing is being waited for.
+  Layout.sizeMatches = function (width, height, wantWidth, wantHeight) {
+    if (!wantWidth || !wantHeight) return true;
+    return Math.abs(width - wantWidth) <= 1 && Math.abs(height - wantHeight) <= 1;
+  };
+
   Layout.chapterPage = function (screen) { return Math.max(0, screen - 1); };
   Layout.screenForChapterPage = function (page) { return page + 1; };
   Layout.chapterPageCount = function (screens) { return Math.max(1, screens - 2); };
