@@ -26,8 +26,16 @@ Rules that follow from this:
 - Logic never goes into a view controller. If a view controller needs an `if` that matters, move it into Core or `web/` and test it there.
 - Before a milestone is done, its UI is walked through on the iPad with the checklist. Host tests passing doesn't prove the UIWebView works.
 
+### Core rules (a consequence of the host toolchain)
+The host build uses the Theos clang against GNUstep's gcc runtime (the only one the Ubuntu packages support). It gives blocks, literals, generics and nullability, but **no ARC**. The app itself is built with ARC. So `src/Core/` must behave the same under both:
+- No explicit `retain`, `release` or `autorelease`, and no `__weak` or `__strong`.
+- Properties use `retain`, `copy` or `assign`, never `strong` or `weak`. Ivars are only assigned directly for primitive types.
+- Never keep an autoreleased object in a plain ivar. Assign through the property setter.
+- Objects created by `alloc`/`init` leak in host tests. That is accepted; the test process is short-lived.
+- Each test runs inside its own autorelease pool, which exposes dangling-pointer bugs.
+
 ### Conventions
-- **Objective-C:** ARC, `NS_ASSUME_NONNULL_BEGIN/END`, class prefix `RD`, one class per file named after it, `@property` over ivars, lightweight generics on collections. Fallible methods return `nil` or `NO` with an `NSError **`. No force-unwrapping, no `@try`, no silent failures.
+- **Objective-C:** ARC (the app; Core also follows the rules above), `NS_ASSUME_NONNULL_BEGIN/END`, class prefix `RD`, one class per file named after it, `@property` over ivars, lightweight generics on collections. Fallible methods return `nil` or `NO` with an `NSError **`. No force-unwrapping, no `@try`, no silent failures.
 - **JavaScript:** ES5 only (iOS 9 Safari), `'use strict'`, one IIFE exposing a single `Reader` global, no dependencies in the shipped code.
 - **Formatting:** `.clang-format` in the repo (the Theos toolchain ships `clang-format`). `make format-check` fails on a diff.
 - **Comments** only for the why. Known shortcuts get `shortcut: <limit>, <when to upgrade>`.
@@ -55,7 +63,7 @@ samples/               real books and PDFs, gitignored
 1. **You run:** `sudo apt install gobjc libgnustep-base-dev gnustep-make zlib1g-dev`. Then I build a hello test against GNUstep. *Risk:* GNUstep's Foundation differs from Apple's in corners (`NSXMLParser`, `NSJSONSerialization` formatting). If it is unusable, the fallback is a Core test runner on the device, and the loop gets slower and manual. I'll tell you if we get there.
 2. `RDTest.h`, a runner of about 40 lines with `RDAssertEqual`, `RDAssertTrue` and a test-discovery macro. XCTest isn't available on Linux.
 3. `tests/web` with Node's built-in test runner plus jsdom. The first test loads a fixture chapter and finds its text nodes.
-4. Rename HelloPad into the `Reader` app (`dev.local.reader`, a placeholder; see design §7). Move the code into `src/`. Keep `build-ipa.sh`. Add `.clang-format`, `make format-check`, `docs/device-checklist.md` (empty headings).
+4. Rename HelloPad into the `Reader` app (done) (`dev.local.reader`, a placeholder; see design §7). Move the code into `src/`. Keep `build-ipa.sh`. Add `.clang-format`, `make format-check`, `docs/device-checklist.md` (empty headings).
 5. A deploy script `deploy.sh`: build, `ideviceinstaller install`.
 
 ### M1: spikes (design §5), before any real feature

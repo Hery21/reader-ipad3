@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>HelloPad</string>
+	<string>Reader</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.local.hellopad</string>
+	<string>dev.local.reader</string>
 	<key>CFBundleName</key>
-	<string>HelloPad</string>
+	<string>Reader</string>
 	<key>CFBundleDisplayName</key>
-	<string>HelloPad</string>
+	<string>Reader</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleInfoDictionaryVersion</key>

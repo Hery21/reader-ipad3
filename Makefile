@@ -1,12 +1,26 @@
-# Throwaway test: can Theos on Linux build a 32-bit app that runs on an iPad 3 (iOS 9.3)?
 TARGET := iphone:clang:9.3:9.0
 ARCHS := armv7
 
 include $(THEOS)/makefiles/common.mk
 
-APPLICATION_NAME = HelloPad
-HelloPad_FILES = main.m
-HelloPad_FRAMEWORKS = UIKit
-HelloPad_CFLAGS = -fobjc-arc
+APPLICATION_NAME = Reader
+Reader_FILES = $(wildcard src/UI/*.m src/Core/*.m)
+Reader_FRAMEWORKS = UIKit
+Reader_CFLAGS = -fobjc-arc -Isrc/Core -Wall -Werror
 
 include $(THEOS_MAKE_PATH)/application.mk
+
+# Host-side checks. Not part of the app build: see docs/plan.md.
+FORMAT_FILES = $(wildcard src/*/*.m src/*/*.h tests/core/*.m tests/core/*.h)
+CLANG_FORMAT = $(THEOS)/toolchain/linux/iphone/bin/clang-format
+
+.PHONY: test test-core test-web format format-check
+test: test-core test-web
+test-core:
+	@$(MAKE) --no-print-directory -C tests test-core
+test-web:
+	@npm test --silent
+format:
+	@$(CLANG_FORMAT) -i $(FORMAT_FILES)
+format-check:
+	@$(CLANG_FORMAT) --dry-run -Werror $(FORMAT_FILES)

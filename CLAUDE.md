@@ -8,14 +8,14 @@ A personal book-reader app for the user's own **iPad 3 (3rd gen, Apple A5X, 32-b
 
 ## Where we are
 
-We are in the **design** stage. **The feasibility test passed (Dec 16 2026):** HelloPad, built on Linux with Theos, runs on the iPad and shows "Running iOS 9.3.6". The working install route is jailbreak + AppSync, not a free Apple ID: see "Feasibility test results". The design is approved (**`docs/design.md`**) and the plan is written (**`docs/plan.md`**). Next: M0, the test harness, then the spikes. The user asked for best practice, good code convention and **TDD**: the plan's "How we work" section is binding.
+We are in the **design** stage. **The feasibility test passed (Dec 16 2026):** HelloPad, built on Linux with Theos, runs on the iPad and shows "Running iOS 9.3.6". The working install route is jailbreak + AppSync, not a free Apple ID: see "Feasibility test results". The design is approved (**`docs/design.md`**) and the plan is written (**`docs/plan.md`**). Next: M1, the spikes. The user asked for best practice, good code convention and **TDD**: the plan's "How we work" section is binding.
 
-This repo holds a **throwaway hello-world test** that answers one question: can we build a 32-bit iOS 9 app on Linux, without a Mac, and install it on the iPad?
+**M0 (test harness, repo restructure) is done.** The repo is now the Reader app skeleton:
 
-- `Makefile`: Theos app, `TARGET := iphone:clang:9.3:9.0`, `ARCHS := armv7`, Objective-C with ARC.
-- `main.m`: one screen. A `UIWebView` on sepia "paper", which is how the reader would render EPUB.
-- `Resources/Info.plist`: iPad only, `MinimumOSVersion` 9.0, requires `armv7`.
-- `build-ipa.sh`: runs `make`, checks that the binary is ARM, prints the min-OS load command if `otool` exists, and zips `Payload/HelloPad.app` into `HelloPad.ipa`.
+- `Makefile`: Theos app `Reader` (armv7, ARC), builds `src/UI/*.m` and `src/Core/*.m`. Also `make test`, `make test-core`, `make test-web`, `make format`, `make format-check`.
+- `src/UI/main.m`: placeholder screen from the feasibility test. `src/Core/` is empty; Core logic goes there, test-first.
+- `tests/core/`: ObjC tests and the `RDTest.h` runner, built for the host by `tests/Makefile` (Theos clang + GNUstep, no ARC; see the "Core rules" in `docs/plan.md`). `tests/web/`: node + jsdom tests (`npm install` once).
+- `build-ipa.sh` builds `Reader.ipa`; `deploy.sh` builds and installs it with `ideviceinstaller`. Bundle id `dev.local.reader` (a placeholder).
 
 ## Next steps (on Ubuntu)
 
