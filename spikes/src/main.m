@@ -152,6 +152,23 @@
 
 - (BOOL)webView:(UIWebView *)w shouldStartLoadWithRequest:(NSURLRequest *)r navigationType:(UIWebViewNavigationType)t {
     if ([r.URL.scheme isEqualToString:@"spike"]) {
+        if ([r.URL.host isEqualToString:@"probe"]) {
+            NSString *json = [r.URL.query stringByRemovingPercentEncoding];
+            NSDictionary *d = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+            if ([d[@"cleared"] boolValue]) {
+                [[UIMenuController sharedMenuController] setMenuVisible:NO animated:NO];
+                [self.web resignFirstResponder];
+            }
+            // Does the scroll view's size and offset settle on the page the script asked for?
+            for (NSNumber *delay in @[ @0.05, @0.3, @0.8 ]) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    CGFloat w = self.web.bounds.size.width;
+                    NSLog(@"SPIKE {\"test\":\"probe +%@s\",\"wantPage\":%@,\"pages\":%@,\"scrollViewPages\":%.2f,\"scrollViewPage\":%.2f}",
+                          delay, d[@"wantPage"], d[@"pages"], self.web.scrollView.contentSize.width / w, self.web.scrollView.contentOffset.x / w);
+                });
+            }
+            return NO;
+        }
         if ([r.URL.host isEqualToString:@"turnTo"]) {
             NSString *json = [r.URL.query stringByRemovingPercentEncoding];
             NSDictionary *d = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];

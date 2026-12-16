@@ -109,6 +109,7 @@
     if (saved) sel.removeAllRanges();
     var after = firstVisibleOffset(), v = verify();
     quietUntil = Date.now() + 800;
+    post('probe', { wantPage: page, pages: pages, cleared: !!saved, mode: mode });
     post('result', { test: 'C ' + label, layoutMs: Math.round(ms), pages: pages,
       anchor: before, firstVisible: after, drift: Math.abs(after - before), highlights: v.ok + '/' + v.total, spans: v.spans, bad: v.bad });
   }
@@ -152,6 +153,9 @@
 
   // iOS only fires click for elements it thinks are clickable, and taps in the margin hit <html>.
   document.documentElement.style.cursor = 'pointer';
+  // Clickable elements get a translucent grey box on tap in iOS; hide it.
+  document.documentElement.style.webkitTapHighlightColor = 'rgba(0,0,0,0)';
+  root.style.webkitTapHighlightColor = 'rgba(0,0,0,0)';
   document.documentElement.addEventListener('click', function (e) {
     if (mode === 'scroll' || !window.getSelection().isCollapsed) return;
     var x = e.clientX / pageWidth();
