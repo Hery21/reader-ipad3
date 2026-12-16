@@ -50,6 +50,10 @@
     self.web.delegate = self;
     self.web.scalesPageToFit = NO;
     self.web.scrollView.bounces = NO;
+    // The grey bars that grew while swiping were the scroll indicators; a reader draws its own progress.
+    self.web.scrollView.showsVerticalScrollIndicator = NO;
+    self.web.scrollView.showsHorizontalScrollIndicator = NO;
+    self.web.scrollView.directionalLockEnabled = YES;
     __weak SpikeController *weakSelf = self;
     self.web.onMenu = ^(NSString *action) {
         SpikeController *s = weakSelf;
