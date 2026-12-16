@@ -8,6 +8,7 @@ static struct {
 } tests[RD_MAX_TESTS];
 static int testCount = 0;
 static int currentFailures = 0;
+static NSMutableString *currentReport = nil;
 
 void RDTestRegister(const char *name, void (*body)(void)) {
     if (testCount == RD_MAX_TESTS) {
@@ -21,7 +22,7 @@ void RDTestRegister(const char *name, void (*body)(void)) {
 
 void RDTestFail(const char *file, int line, NSString *message) {
     currentFailures++;
-    fprintf(stderr, "  %s:%d: %s\n", file, line, message.UTF8String);
+    [currentReport appendFormat:@"  %s:%d: %@\n", file, line, message];
 }
 
 NSString *RDTestDescribe(id value) {
@@ -32,17 +33,22 @@ NSString *RDTestDescribe(id value) {
                : text;
 }
 
-int main(void) {
-    int failed = 0;
+NSString *RDTestRunAll(int *failed) {
+    NSMutableString *report = [NSMutableString string];
+    *failed = 0;
     for (int i = 0; i < testCount; i++) {
         currentFailures = 0;
+        NSMutableString *failures = [NSMutableString string];
+        currentReport = failures;
         @autoreleasepool {
             tests[i].body();
         }
-        printf("%s %s\n", currentFailures ? "FAIL" : "ok  ", tests[i].name);
+        currentReport = nil;
+        [report
+            appendFormat:@"%s %s\n%@", currentFailures ? "FAIL" : "ok  ", tests[i].name, failures];
         if (currentFailures)
-            failed++;
+            (*failed)++;
     }
-    printf("%d tests, %d failed\n", testCount, failed);
-    return failed ? 1 : 0;
+    [report appendFormat:@"%d tests, %d failed\n", testCount, *failed];
+    return report;
 }

@@ -8,7 +8,7 @@ A personal book-reader app for the user's own **iPad 3 (3rd gen, Apple A5X, 32-b
 
 ## Where we are
 
-We are in the **design** stage. **The feasibility test passed (Dec 16 2026):** HelloPad, built on Linux with Theos, runs on the iPad and shows "Running iOS 9.3.6". The working install route is jailbreak + AppSync, not a free Apple ID: see "Feasibility test results". The design is approved (**`docs/design.md`**) and the plan is written (**`docs/plan.md`**). **M1 (spikes) is done**: results are in `docs/design.md` §5 (native paging, bitmap PDF pages, media-folder inbox `/var/mobile/Media/451/Inbox/`, reading-position rule). The `spikes/` app is throwaway and is deleted when M2 starts (git history keeps it). Next: M2, Core logic. The user asked for best practice, good code convention and **TDD**: the plan's "How we work" section is binding.
+We are in the **design** stage. **The feasibility test passed (Dec 16 2026):** HelloPad, built on Linux with Theos, runs on the iPad and shows "Running iOS 9.3.6". The working install route is jailbreak + AppSync, not a free Apple ID: see "Feasibility test results". The design is approved (**`docs/design.md`**) and the plan is written (**`docs/plan.md`**). **M1 (spikes) is done**: results are in `docs/design.md` §5 (native paging, bitmap PDF pages, media-folder inbox `/var/mobile/Media/451/Inbox/`, reading-position rule). The `spikes/` app is throwaway and is deleted when M2 starts (git history keeps it). **M2 (Core logic) is done**: 144 tests, passing on the host and on the iPad (`./deploy.sh --tests`, see plan.md). `make check` before every commit. Next: M3, the EPUB reader (UI). The user asked for best practice, good code convention and **TDD**: the plan's "How we work" section is binding.
 
 **M0 (test harness, repo restructure) is done.** The repo is now the Reader app skeleton:
 
@@ -16,6 +16,14 @@ We are in the **design** stage. **The feasibility test passed (Dec 16 2026):** H
 - `src/UI/main.m`: placeholder screen from the feasibility test. `src/Core/` is empty; Core logic goes there, test-first.
 - `tests/core/`: ObjC tests and the `RDTest.h` runner, built for the host by `tests/Makefile` (Theos clang + GNUstep, no ARC; see the "Core rules" in `docs/plan.md`). `tests/web/`: node + jsdom tests (`npm install` once).
 - `build-ipa.sh` builds `Reader.ipa`; `deploy.sh` builds and installs it with `ideviceinstaller`. Bundle id `dev.local.reader` (a placeholder).
+
+## How to work in this repo now
+
+- `make check` = format check + host tests (Core in ObjC/GNUstep, web in node) + device build. Run it before every commit; commit with `subsystem: imperative` messages.
+- Core code follows the host-runtime rules in `docs/plan.md` (no blocks, no `@YES`, no `[i]` subscripts, ivars declared in the `@interface`, explicit `@synthesize`).
+- Check new tests by breaking the code they guard and confirming a test fails.
+- `./deploy.sh` installs; `./deploy.sh --tests` also runs the Core tests on the iPad. The iPad must be jailbroken (Carbon) first. xtool is not used.
+- In clang-format, properties print as `@property (nonatomic, ...)` with a space.
 
 ## Next steps (on Ubuntu)
 

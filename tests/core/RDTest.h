@@ -3,6 +3,9 @@
 
 void RDTestRegister(const char *name, void (*body)(void));
 void RDTestFail(const char *file, int line, NSString *message);
+/// Runs every registered test and returns a report: one "ok"/"FAIL" line per test, the failure
+/// messages, and a summary line. `failed` receives the number of failing tests.
+NSString *RDTestRunAll(int *failed);
 /// A value's description, shortened so a failing comparison of big data stays readable.
 NSString *RDTestDescribe(id value);
 

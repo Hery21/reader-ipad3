@@ -78,14 +78,12 @@ Carried into later milestones:
 - **M6:** whole-page bitmaps, one serial render queue that draws the visible page first and drops stale work, retained pages and generation tokens, 1x scale by default. Expect about 0.7 s per image-heavy page.
 - **M2 onward:** keep a "Run tests" row in a debug settings section that runs the device-only checks and logs JSON. It replaces typing results into chat.
 
-### M2: Core logic (host TDD, no UI)
-Each item starts from a failing test, using fixtures in `tests/fixtures/`.
-1. `RDSHA1`: tested against the known test vectors (empty string, `abc`, the long one, a million `a`s).
-2. `RDZipArchive`: list entries, read stored and deflated entries, reject a truncated file, a bad CRC and an entry path that escapes the destination (`../`).
-3. `RDEPUBPackage`: container.xml to OPF path, then metadata, manifest, spine, cover, and the TOC from NCX and from `nav.xhtml`. Errors for a missing OPF, a spine item missing from the manifest, and a non-EPUB zip.
-4. `RDLocation` and progress maths: spine index plus offset to a percentage and back, and clamping. The "anchor only moves when the reader moves" rule already exists as `web/position.js`; Core stores the anchor it hands over.
-5. `RDAnnotationStore`: round-trip JSON, atomic writes, an unknown file version is rejected without clobbering the file, a corrupt file moves aside to `.bad` and the store starts empty, and highlight, note and bookmark CRUD.
-6. `RDLibrary`: `library.json` and import. Same file imported twice is the same book, a missing original file is handled, and sort orders.
+### M2: Core logic (done)
+All of it test-first, 144 tests, passing on the host **and on the iPad** (Dec 17 2026). Built: `RDSHA1`, `RDZipArchive` (stored and deflated entries, hostile and damaged input refused, safe extraction), `RDXMLElement`, `RDEPUBPackage` (metadata, spine, cover, EPUB 2 and 3 contents, safe href resolution), `RDLocation` and `RDBookProgress`, `RDAnnotationStore` (highlights, notes, bookmarks, PDF pins, position; atomic saves, corrupt files set aside, newer files untouched), `RDJSONFile` and `RDLibrary` (import, sort, progress, delete, recovery).
+
+Every guard was checked by breaking it and watching a test fail. Known limits: atomic writes and a few arithmetic clamps cannot be observed by a host test; PDF titles come from the file name; a corrupt `library.json` means re-adding books by hand (their notes reattach, since ids are file hashes).
+
+**Running the tests on the iPad:** `./deploy.sh --tests` builds the app with the Core tests inside (`make DEVICE_TESTS=1`) and places `/var/mobile/Media/451/run-tests`. Open the app once: it runs the tests, shows the report on screen, logs `RDTEST` lines (`idevicesyslog --syslog-relay -m RDTEST`) and writes `/451/test-results.txt` (`afcclient get`). Do this before calling a milestone done.
 
 ### M3: EPUB reader (UI)
 1. `reader.css` and `ReaderSettings` map theme, font, spacing and margins to CSS variables. The mapping is tested in Core or `web/`.

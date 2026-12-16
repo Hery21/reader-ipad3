@@ -8,6 +8,11 @@ Reader_FILES = $(wildcard src/UI/*.m src/Core/*.m)
 Reader_FRAMEWORKS = UIKit
 Reader_LIBRARIES = z
 Reader_CFLAGS = -fobjc-arc -Isrc/Core -Wall -Werror
+# `make DEVICE_TESTS=1` also builds the Core tests into the app so they can run on the iPad (see docs/plan.md).
+ifneq ($(DEVICE_TESTS),)
+Reader_FILES += $(filter-out tests/core/RDTestMain.m,$(wildcard tests/core/*.m))
+Reader_CFLAGS += -Itests/core -DRD_DEVICE_TESTS=1
+endif
 
 include $(THEOS_MAKE_PATH)/application.mk
 
