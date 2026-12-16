@@ -41,13 +41,46 @@ extern const NSUInteger RDHighlightColorCount;
 @property (nonatomic, readonly) NSTimeInterval created;
 @end
 
+/// A saved place, with an optional label. For a PDF the location is (page index, 0).
+@interface RDBookmark : NSObject {
+  @private
+    NSString *_identifier;
+    RDLocation *_location;
+    NSString *_label;
+    NSTimeInterval _created;
+}
+@property (nonatomic, readonly) NSString *identifier;
+@property (nonatomic, readonly) RDLocation *location;
+@property (nonatomic, readonly, nullable) NSString *label;
+@property (nonatomic, readonly) NSTimeInterval created;
+@end
+
+/// A note pinned to a point on a PDF page. x and y run 0...1 across the page, so the pin keeps its
+/// place at any zoom.
+@interface RDPin : NSObject {
+  @private
+    NSString *_identifier;
+    NSUInteger _page;
+    double _x;
+    double _y;
+    NSString *_text;
+    NSTimeInterval _created;
+}
+@property (nonatomic, readonly) NSString *identifier;
+@property (nonatomic, readonly) NSUInteger page;
+@property (nonatomic, readonly) double x;
+@property (nonatomic, readonly) double y;
+@property (nonatomic, readonly) NSString *text;
+@property (nonatomic, readonly) NSTimeInterval created;
+@end
+
 /// Everything the reader remembers about one book: highlights and notes, bookmarks, PDF pins and
 /// the reading position. Plain data in, plain JSON out.
 @interface RDAnnotationStore : NSObject {
   @private
     NSMutableArray *_highlights;
-    NSArray *_bookmarks;
-    NSArray *_pins;
+    NSMutableArray *_bookmarks;
+    NSMutableArray *_pins;
     RDLocation *_position;
 }
 
@@ -64,10 +97,12 @@ extern const NSUInteger RDHighlightColorCount;
 
 /// In reading order (chapter, then start).
 @property (nonatomic, readonly) NSArray<RDHighlight *> *highlights;
-@property (nonatomic, readonly) NSArray *bookmarks;
-@property (nonatomic, readonly) NSArray *pins;
+/// In reading order.
+@property (nonatomic, readonly) NSArray<RDBookmark *> *bookmarks;
+/// By page, then top to bottom.
+@property (nonatomic, readonly) NSArray<RDPin *> *pins;
 /// Where the reader last was, or nil if never opened.
-@property (nonatomic, readonly, nullable) RDLocation *position;
+@property (nonatomic, retain, nullable) RDLocation *position;
 
 /// Returns nil if the range is empty or backwards, or the colour index is out of range.
 - (nullable RDHighlight *)addHighlightInSpine:(NSUInteger)spineIndex
@@ -76,7 +111,26 @@ extern const NSUInteger RDHighlightColorCount;
                                         quote:(NSString *)quote
                                    colorIndex:(NSUInteger)colorIndex;
 - (BOOL)removeHighlightWithIdentifier:(NSString *)identifier;
+/// Return the updated highlight, or nil if there is no such highlight (or the colour is out of
+/// range).
+- (nullable RDHighlight *)setColorIndex:(NSUInteger)colorIndex
+             forHighlightWithIdentifier:(NSString *)identifier;
+/// A nil, empty or whitespace-only note removes the note.
+- (nullable RDHighlight *)setNote:(nullable NSString *)note
+       forHighlightWithIdentifier:(NSString *)identifier;
 - (NSArray<RDHighlight *> *)highlightsInSpine:(NSUInteger)spineIndex;
+
+- (RDBookmark *)addBookmarkAtLocation:(RDLocation *)location label:(nullable NSString *)label;
+- (BOOL)removeBookmarkWithIdentifier:(NSString *)identifier;
+/// A nil, empty or whitespace-only label removes the label.
+- (nullable RDBookmark *)setLabel:(nullable NSString *)label
+        forBookmarkWithIdentifier:(NSString *)identifier;
+
+/// Returns nil if x or y is outside 0...1 (or not a number).
+- (nullable RDPin *)addPinOnPage:(NSUInteger)page x:(double)x y:(double)y text:(NSString *)text;
+- (BOOL)removePinWithIdentifier:(NSString *)identifier;
+- (nullable RDPin *)setText:(NSString *)text forPinWithIdentifier:(NSString *)identifier;
+- (NSArray<RDPin *> *)pinsOnPage:(NSUInteger)page;
 
 @end
 

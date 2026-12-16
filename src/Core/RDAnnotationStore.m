@@ -31,6 +31,43 @@ static NSString *ReadString(NSDictionary *dictionary, NSString *key) {
     return [string isKindOfClass:[NSString class]] ? string : nil;
 }
 
+/// The string, or nil if it is nil, empty or only whitespace.
+static NSString *NilIfBlank(NSString *string) {
+    return
+        [string stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+                .length
+            ? string
+            : nil;
+}
+
+static NSString *NewIdentifier(void) {
+    return [[NSProcessInfo processInfo] globallyUniqueString];
+}
+static NSTimeInterval Now(void) {
+    return [[NSDate date] timeIntervalSince1970];
+}
+
+static NSComparisonResult Compare(double a, double b) {
+    return a < b ? NSOrderedAscending : (a > b ? NSOrderedDescending : NSOrderedSame);
+}
+
+// ---- highlights ----
+
+@interface RDHighlight ()
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                        spineIndex:(NSUInteger)spineIndex
+                             start:(NSUInteger)start
+                               end:(NSUInteger)end
+                             quote:(NSString *)quote
+                        colorIndex:(NSUInteger)colorIndex
+                              note:(nullable NSString *)note
+                           created:(NSTimeInterval)created;
++ (nullable RDHighlight *)highlightFromDictionary:(NSDictionary *)form;
+- (NSDictionary *)dictionaryRepresentation;
+- (RDHighlight *)highlightWithColorIndex:(NSUInteger)colorIndex;
+- (RDHighlight *)highlightWithNote:(nullable NSString *)note;
+@end
+
 @implementation RDHighlight
 
 @synthesize identifier = _identifier;
@@ -57,10 +94,32 @@ static NSString *ReadString(NSDictionary *dictionary, NSString *key) {
         _end = end;
         _quote = [quote copy];
         _colorIndex = colorIndex;
-        _note = note.length ? [note copy] : nil;
+        _note = [NilIfBlank(note) copy];
         _created = created;
     }
     return self;
+}
+
+- (RDHighlight *)highlightWithColorIndex:(NSUInteger)colorIndex {
+    return [[RDHighlight alloc] initWithIdentifier:_identifier
+                                        spineIndex:_spineIndex
+                                             start:_start
+                                               end:_end
+                                             quote:_quote
+                                        colorIndex:colorIndex
+                                              note:_note
+                                           created:_created];
+}
+
+- (RDHighlight *)highlightWithNote:(NSString *)note {
+    return [[RDHighlight alloc] initWithIdentifier:_identifier
+                                        spineIndex:_spineIndex
+                                             start:_start
+                                               end:_end
+                                             quote:_quote
+                                        colorIndex:_colorIndex
+                                              note:note
+                                           created:_created];
 }
 
 - (NSDictionary *)dictionaryRepresentation {
@@ -103,29 +162,230 @@ static NSString *ReadString(NSDictionary *dictionary, NSString *key) {
 @end
 
 static NSComparisonResult CompareHighlights(RDHighlight *a, RDHighlight *b, void *context) {
-    if (a.spineIndex != b.spineIndex)
-        return a.spineIndex < b.spineIndex ? NSOrderedAscending : NSOrderedDescending;
-    if (a.start != b.start)
-        return a.start < b.start ? NSOrderedAscending : NSOrderedDescending;
-    if (a.end != b.end)
-        return a.end < b.end ? NSOrderedAscending : NSOrderedDescending;
-    if (a.created != b.created)
-        return a.created < b.created ? NSOrderedAscending : NSOrderedDescending;
-    return [a.identifier compare:b.identifier];
+    NSComparisonResult order = Compare(a.spineIndex, b.spineIndex);
+    if (order == NSOrderedSame)
+        order = Compare(a.start, b.start);
+    if (order == NSOrderedSame)
+        order = Compare(a.end, b.end);
+    if (order == NSOrderedSame)
+        order = Compare(a.created, b.created);
+    return order == NSOrderedSame ? [a.identifier compare:b.identifier] : order;
 }
+
+// ---- bookmarks ----
+
+@interface RDBookmark ()
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                          location:(RDLocation *)location
+                             label:(nullable NSString *)label
+                           created:(NSTimeInterval)created;
++ (nullable RDBookmark *)bookmarkFromDictionary:(NSDictionary *)form;
+- (NSDictionary *)dictionaryRepresentation;
+- (RDBookmark *)bookmarkWithLabel:(nullable NSString *)label;
+@end
+
+@implementation RDBookmark
+
+@synthesize identifier = _identifier;
+@synthesize location = _location;
+@synthesize label = _label;
+@synthesize created = _created;
+
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                          location:(RDLocation *)location
+                             label:(NSString *)label
+                           created:(NSTimeInterval)created {
+    if ((self = [super init])) {
+        _identifier = [identifier copy];
+        _location = location;
+        _label = [NilIfBlank(label) copy];
+        _created = created;
+    }
+    return self;
+}
+
+- (RDBookmark *)bookmarkWithLabel:(NSString *)label {
+    return [[RDBookmark alloc] initWithIdentifier:_identifier
+                                         location:_location
+                                            label:label
+                                          created:_created];
+}
+
+- (NSDictionary *)dictionaryRepresentation {
+    NSMutableDictionary *form = [NSMutableDictionary
+        dictionaryWithObjectsAndKeys:_identifier, @"id", [_location dictionaryRepresentation],
+                                     @"location", [NSNumber numberWithDouble:_created], @"created",
+                                     nil];
+    if (_label)
+        [form setObject:_label forKey:@"label"];
+    return form;
+}
+
++ (RDBookmark *)bookmarkFromDictionary:(NSDictionary *)form {
+    if (![form isKindOfClass:[NSDictionary class]])
+        return nil;
+    NSString *identifier = ReadString(form, @"id");
+    RDLocation *location = [RDLocation locationFromDictionary:[form objectForKey:@"location"]];
+    id created = [form objectForKey:@"created"], label = [form objectForKey:@"label"];
+    if (!identifier.length || !location || ![created isKindOfClass:[NSNumber class]])
+        return nil;
+    if (label && ![label isKindOfClass:[NSString class]])
+        return nil;
+    return [[RDBookmark alloc] initWithIdentifier:identifier
+                                         location:location
+                                            label:label
+                                          created:[created doubleValue]];
+}
+
+@end
+
+static NSComparisonResult CompareBookmarks(RDBookmark *a, RDBookmark *b, void *context) {
+    NSComparisonResult order = Compare(a.location.spineIndex, b.location.spineIndex);
+    if (order == NSOrderedSame)
+        order = Compare(a.location.offset, b.location.offset);
+    if (order == NSOrderedSame)
+        order = Compare(a.created, b.created);
+    return order == NSOrderedSame ? [a.identifier compare:b.identifier] : order;
+}
+
+// ---- pins ----
+
+@interface RDPin ()
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                              page:(NSUInteger)page
+                                 x:(double)x
+                                 y:(double)y
+                              text:(NSString *)text
+                           created:(NSTimeInterval)created;
++ (nullable RDPin *)pinFromDictionary:(NSDictionary *)form;
+- (NSDictionary *)dictionaryRepresentation;
+- (RDPin *)pinWithText:(NSString *)text;
+@end
+
+static BOOL IsOnPage(double coordinate) {
+    return coordinate >= 0 && coordinate <= 1;
+} // false for NaN
+
+@implementation RDPin
+
+@synthesize identifier = _identifier;
+@synthesize page = _page;
+@synthesize x = _x;
+@synthesize y = _y;
+@synthesize text = _text;
+@synthesize created = _created;
+
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                              page:(NSUInteger)page
+                                 x:(double)x
+                                 y:(double)y
+                              text:(NSString *)text
+                           created:(NSTimeInterval)created {
+    if ((self = [super init])) {
+        _identifier = [identifier copy];
+        _page = page;
+        _x = x;
+        _y = y;
+        _text = [text copy];
+        _created = created;
+    }
+    return self;
+}
+
+- (RDPin *)pinWithText:(NSString *)text {
+    return [[RDPin alloc] initWithIdentifier:_identifier
+                                        page:_page
+                                           x:_x
+                                           y:_y
+                                        text:text
+                                     created:_created];
+}
+
+- (NSDictionary *)dictionaryRepresentation {
+    return [NSDictionary dictionaryWithObjectsAndKeys:_identifier, @"id", Count(_page), @"page",
+                                                      [NSNumber numberWithDouble:_x], @"x",
+                                                      [NSNumber numberWithDouble:_y], @"y", _text,
+                                                      @"text", [NSNumber numberWithDouble:_created],
+                                                      @"created", nil];
+}
+
++ (RDPin *)pinFromDictionary:(NSDictionary *)form {
+    if (![form isKindOfClass:[NSDictionary class]])
+        return nil;
+    NSUInteger page;
+    NSString *identifier = ReadString(form, @"id"), *text = ReadString(form, @"text");
+    id x = [form objectForKey:@"x"], y = [form objectForKey:@"y"],
+       created = [form objectForKey:@"created"];
+    if (!identifier.length || !text || !ReadCount(form, @"page", &page))
+        return nil;
+    if (![x isKindOfClass:[NSNumber class]] || ![y isKindOfClass:[NSNumber class]] ||
+        ![created isKindOfClass:[NSNumber class]])
+        return nil;
+    if (!IsOnPage([x doubleValue]) || !IsOnPage([y doubleValue]))
+        return nil;
+    return [[RDPin alloc] initWithIdentifier:identifier
+                                        page:page
+                                           x:[x doubleValue]
+                                           y:[y doubleValue]
+                                        text:text
+                                     created:[created doubleValue]];
+}
+
+@end
+
+static NSComparisonResult ComparePins(RDPin *a, RDPin *b, void *context) {
+    NSComparisonResult order = Compare(a.page, b.page);
+    if (order == NSOrderedSame)
+        order = Compare(a.y, b.y);
+    if (order == NSOrderedSame)
+        order = Compare(a.x, b.x);
+    if (order == NSOrderedSame)
+        order = Compare(a.created, b.created);
+    return order == NSOrderedSame ? [a.identifier compare:b.identifier] : order;
+}
+
+// ---- the store ----
 
 @implementation RDAnnotationStore
 
-@synthesize bookmarks = _bookmarks;
-@synthesize pins = _pins;
 @synthesize position = _position;
 
 + (instancetype)emptyStore {
     RDAnnotationStore *store = [[RDAnnotationStore alloc] init];
     store->_highlights = [[NSMutableArray alloc] init];
-    store->_bookmarks = [[NSArray alloc] init];
-    store->_pins = [[NSArray alloc] init];
+    store->_bookmarks = [[NSMutableArray alloc] init];
+    store->_pins = [[NSMutableArray alloc] init];
     return store;
+}
+
+typedef id (*RecordParser)(NSDictionary *form);
+
+static id ParseHighlight(NSDictionary *form) {
+    return [RDHighlight highlightFromDictionary:form];
+}
+static id ParseBookmark(NSDictionary *form) {
+    return [RDBookmark bookmarkFromDictionary:form];
+}
+static id ParsePin(NSDictionary *form) {
+    return [RDPin pinFromDictionary:form];
+}
+
+/// Reads an optional array of records into `target`, failing the whole load if any record is
+/// malformed.
+static BOOL LoadRecords(NSDictionary *dictionary, NSString *key, NSMutableArray *target,
+                        RecordParser parse) {
+    id records = [dictionary objectForKey:key];
+    if (!records)
+        return YES;
+    if (![records isKindOfClass:[NSArray class]])
+        return NO;
+    for (id form in records) {
+        id record = parse(form);
+        if (!record)
+            return NO;
+        [target addObject:record];
+    }
+    return YES;
 }
 
 + (RDAnnotationStore *)storeFromDictionary:(NSDictionary *)dictionary error:(NSError **)error {
@@ -144,33 +404,54 @@ static NSComparisonResult CompareHighlights(RDHighlight *a, RDHighlight *b, void
         return nil;
     }
     RDAnnotationStore *store = [self emptyStore];
-    id highlights = [dictionary objectForKey:@"highlights"];
-    if (highlights && ![highlights isKindOfClass:[NSArray class]])
-        highlights = nil;
-    for (id form in highlights) {
-        RDHighlight *highlight = [RDHighlight highlightFromDictionary:form];
-        if (!highlight) {
-            if (error)
-                *error = StoreError(RDAnnotationErrorCorrupt, @"A highlight is malformed");
-            return nil;
-        }
-        [store->_highlights addObject:highlight];
+    id savedPosition = [dictionary objectForKey:@"position"];
+    BOOL ok = LoadRecords(dictionary, @"highlights", store->_highlights, ParseHighlight) &&
+              LoadRecords(dictionary, @"bookmarks", store->_bookmarks, ParseBookmark) &&
+              LoadRecords(dictionary, @"pins", store->_pins, ParsePin);
+    if (ok && savedPosition) {
+        store->_position = [RDLocation locationFromDictionary:savedPosition];
+        ok = store->_position != nil;
+    }
+    if (!ok) {
+        if (error)
+            *error = StoreError(RDAnnotationErrorCorrupt, @"The annotations file is malformed");
+        return nil;
     }
     [store->_highlights sortUsingFunction:CompareHighlights context:NULL];
+    [store->_bookmarks sortUsingFunction:CompareBookmarks context:NULL];
+    [store->_pins sortUsingFunction:ComparePins context:NULL];
     return store;
 }
 
 - (NSDictionary *)dictionaryRepresentation {
-    NSMutableArray *highlights = [NSMutableArray array];
+    NSMutableArray *highlights = [NSMutableArray array], *bookmarks = [NSMutableArray array],
+                   *pins = [NSMutableArray array];
     for (RDHighlight *highlight in _highlights)
         [highlights addObject:[highlight dictionaryRepresentation]];
-    return [NSDictionary dictionaryWithObjectsAndKeys:[NSNumber numberWithInteger:kFormatVersion],
-                                                      @"version", highlights, @"highlights", nil];
+    for (RDBookmark *bookmark in _bookmarks)
+        [bookmarks addObject:[bookmark dictionaryRepresentation]];
+    for (RDPin *pin in _pins)
+        [pins addObject:[pin dictionaryRepresentation]];
+    NSMutableDictionary *form = [NSMutableDictionary
+        dictionaryWithObjectsAndKeys:[NSNumber numberWithInteger:kFormatVersion], @"version",
+                                     highlights, @"highlights", bookmarks, @"bookmarks", pins,
+                                     @"pins", nil];
+    if (_position)
+        [form setObject:[_position dictionaryRepresentation] forKey:@"position"];
+    return form;
 }
 
 - (NSArray *)highlights {
     return [_highlights copy];
 }
+- (NSArray *)bookmarks {
+    return [_bookmarks copy];
+}
+- (NSArray *)pins {
+    return [_pins copy];
+}
+
+// highlights
 
 - (RDHighlight *)addHighlightInSpine:(NSUInteger)spineIndex
                                start:(NSUInteger)start
@@ -179,28 +460,52 @@ static NSComparisonResult CompareHighlights(RDHighlight *a, RDHighlight *b, void
                           colorIndex:(NSUInteger)colorIndex {
     if (end <= start || colorIndex >= RDHighlightColorCount)
         return nil;
-    RDHighlight *highlight =
-        [[RDHighlight alloc] initWithIdentifier:[[NSProcessInfo processInfo] globallyUniqueString]
-                                     spineIndex:spineIndex
-                                          start:start
-                                            end:end
-                                          quote:quote
-                                     colorIndex:colorIndex
-                                           note:nil
-                                        created:[[NSDate date] timeIntervalSince1970]];
+    RDHighlight *highlight = [[RDHighlight alloc] initWithIdentifier:NewIdentifier()
+                                                          spineIndex:spineIndex
+                                                               start:start
+                                                                 end:end
+                                                               quote:quote
+                                                          colorIndex:colorIndex
+                                                                note:nil
+                                                             created:Now()];
     [_highlights addObject:highlight];
     [_highlights sortUsingFunction:CompareHighlights context:NULL];
     return highlight;
 }
 
-- (BOOL)removeHighlightWithIdentifier:(NSString *)identifier {
+- (RDHighlight *)highlightWithIdentifier:(NSString *)identifier {
     for (RDHighlight *highlight in _highlights) {
-        if ([highlight.identifier isEqualToString:identifier]) {
-            [_highlights removeObject:highlight];
-            return YES;
-        }
+        if ([highlight.identifier isEqualToString:identifier])
+            return highlight;
     }
-    return NO;
+    return nil;
+}
+
+- (RDHighlight *)replaceHighlight:(RDHighlight *)old with:(RDHighlight *)replacement {
+    [_highlights replaceObjectAtIndex:[_highlights indexOfObjectIdenticalTo:old]
+                           withObject:replacement];
+    return replacement;
+}
+
+- (BOOL)removeHighlightWithIdentifier:(NSString *)identifier {
+    RDHighlight *highlight = [self highlightWithIdentifier:identifier];
+    if (highlight)
+        [_highlights removeObject:highlight];
+    return highlight != nil;
+}
+
+- (RDHighlight *)setColorIndex:(NSUInteger)colorIndex
+    forHighlightWithIdentifier:(NSString *)identifier {
+    RDHighlight *highlight = [self highlightWithIdentifier:identifier];
+    if (!highlight || colorIndex >= RDHighlightColorCount)
+        return nil;
+    return [self replaceHighlight:highlight with:[highlight highlightWithColorIndex:colorIndex]];
+}
+
+- (RDHighlight *)setNote:(NSString *)note forHighlightWithIdentifier:(NSString *)identifier {
+    RDHighlight *highlight = [self highlightWithIdentifier:identifier];
+    return highlight ? [self replaceHighlight:highlight with:[highlight highlightWithNote:note]]
+                     : nil;
 }
 
 - (NSArray *)highlightsInSpine:(NSUInteger)spineIndex {
@@ -208,6 +513,92 @@ static NSComparisonResult CompareHighlights(RDHighlight *a, RDHighlight *b, void
     for (RDHighlight *highlight in _highlights) {
         if (highlight.spineIndex == spineIndex)
             [found addObject:highlight];
+    }
+    return found;
+}
+
+// bookmarks
+
+- (RDBookmark *)addBookmarkAtLocation:(RDLocation *)location label:(NSString *)label {
+    RDBookmark *bookmark = [[RDBookmark alloc] initWithIdentifier:NewIdentifier()
+                                                         location:location
+                                                            label:label
+                                                          created:Now()];
+    [_bookmarks addObject:bookmark];
+    [_bookmarks sortUsingFunction:CompareBookmarks context:NULL];
+    return bookmark;
+}
+
+- (RDBookmark *)bookmarkWithIdentifier:(NSString *)identifier {
+    for (RDBookmark *bookmark in _bookmarks) {
+        if ([bookmark.identifier isEqualToString:identifier])
+            return bookmark;
+    }
+    return nil;
+}
+
+- (BOOL)removeBookmarkWithIdentifier:(NSString *)identifier {
+    RDBookmark *bookmark = [self bookmarkWithIdentifier:identifier];
+    if (bookmark)
+        [_bookmarks removeObject:bookmark];
+    return bookmark != nil;
+}
+
+- (RDBookmark *)setLabel:(NSString *)label forBookmarkWithIdentifier:(NSString *)identifier {
+    RDBookmark *bookmark = [self bookmarkWithIdentifier:identifier];
+    if (!bookmark)
+        return nil;
+    RDBookmark *replacement = [bookmark bookmarkWithLabel:label];
+    [_bookmarks replaceObjectAtIndex:[_bookmarks indexOfObjectIdenticalTo:bookmark]
+                          withObject:replacement];
+    return replacement;
+}
+
+// pins
+
+- (RDPin *)addPinOnPage:(NSUInteger)page x:(double)x y:(double)y text:(NSString *)text {
+    if (!IsOnPage(x) || !IsOnPage(y))
+        return nil;
+    RDPin *pin = [[RDPin alloc] initWithIdentifier:NewIdentifier()
+                                              page:page
+                                                 x:x
+                                                 y:y
+                                              text:text
+                                           created:Now()];
+    [_pins addObject:pin];
+    [_pins sortUsingFunction:ComparePins context:NULL];
+    return pin;
+}
+
+- (RDPin *)pinWithIdentifier:(NSString *)identifier {
+    for (RDPin *pin in _pins) {
+        if ([pin.identifier isEqualToString:identifier])
+            return pin;
+    }
+    return nil;
+}
+
+- (BOOL)removePinWithIdentifier:(NSString *)identifier {
+    RDPin *pin = [self pinWithIdentifier:identifier];
+    if (pin)
+        [_pins removeObject:pin];
+    return pin != nil;
+}
+
+- (RDPin *)setText:(NSString *)text forPinWithIdentifier:(NSString *)identifier {
+    RDPin *pin = [self pinWithIdentifier:identifier];
+    if (!pin)
+        return nil;
+    RDPin *replacement = [pin pinWithText:text];
+    [_pins replaceObjectAtIndex:[_pins indexOfObjectIdenticalTo:pin] withObject:replacement];
+    return replacement;
+}
+
+- (NSArray *)pinsOnPage:(NSUInteger)page {
+    NSMutableArray *found = [NSMutableArray array];
+    for (RDPin *pin in _pins) {
+        if (pin.page == page)
+            [found addObject:pin];
     }
     return found;
 }

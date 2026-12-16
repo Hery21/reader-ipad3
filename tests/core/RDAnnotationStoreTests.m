@@ -179,3 +179,262 @@ RDTest(aNewerFileVersionIsReportedNotMisread) {
     RDAssertTrue([RDAnnotationStore storeFromDictionary:future error:&error] == nil);
     RDAssertEqualInt(RDAnnotationErrorUnsupportedVersion, error.code);
 }
+
+// ---- editing highlights ----
+
+RDTest(aHighlightsColourCanBeChanged) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDHighlight *original = Add(store, 2, 10, 20);
+    RDHighlight *changed = [store setColorIndex:4 forHighlightWithIdentifier:original.identifier];
+    RDAssertEqualInt(4, changed.colorIndex);
+    RDAssertEqualObjects(original.identifier, changed.identifier);
+    RDAssertEqualInt(10, changed.start);
+    RDAssertEqualInt(20, changed.end);
+    RDAssertEqualObjects(original.quote, changed.quote);
+    RDAssertEqualInt((long long)original.created, (long long)changed.created);
+    RDAssertEqualInt(4, [[store.highlights objectAtIndex:0] colorIndex]);
+    RDAssertEqualInt(1, store.highlights.count);
+}
+
+RDTest(changingToAnInvalidColourOrUnknownHighlightDoesNothing) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDHighlight *original = Add(store, 0, 1, 5);
+    RDAssertTrue([store setColorIndex:RDHighlightColorCount
+                     forHighlightWithIdentifier:original.identifier] == nil);
+    RDAssertTrue([store setColorIndex:0 forHighlightWithIdentifier:@"unknown"] == nil);
+    RDAssertEqualInt(1, [[store.highlights objectAtIndex:0] colorIndex]);
+}
+
+RDTest(aNoteCanBeAddedChangedAndRemoved) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDHighlight *highlight = Add(store, 0, 1, 5);
+    RDAssertEqualObjects(@"first thought",
+                         [[store setNote:@"first thought"
+                             forHighlightWithIdentifier:highlight.identifier] note]);
+    RDAssertEqualObjects(@"second thought",
+                         [[store setNote:@"second thought"
+                             forHighlightWithIdentifier:highlight.identifier] note]);
+    RDAssertEqualObjects(@"second thought", [[store.highlights objectAtIndex:0] note]);
+    RDAssertTrue([[store setNote:nil forHighlightWithIdentifier:highlight.identifier] note] == nil);
+    [store setNote:@"again" forHighlightWithIdentifier:highlight.identifier];
+    RDAssertTrue([[store setNote:@"" forHighlightWithIdentifier:highlight.identifier] note] == nil);
+    [store setNote:@"again" forHighlightWithIdentifier:highlight.identifier];
+    RDAssertTrue([[store setNote:@" \n\t "
+                     forHighlightWithIdentifier:highlight.identifier] note] == nil);
+    RDAssertTrue([store setNote:@"x" forHighlightWithIdentifier:@"unknown"] == nil);
+}
+
+RDTest(aNoteSurvivesTheDictionaryFormAndEditsKeepTheRange) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDHighlight *highlight = Add(store, 1, 30, 44);
+    [store setNote:@"café — \"why?\"\nsecond line" forHighlightWithIdentifier:highlight.identifier];
+    RDAnnotationStore *copy =
+        [RDAnnotationStore storeFromDictionary:[store dictionaryRepresentation] error:NULL];
+    RDHighlight *restored = [copy.highlights objectAtIndex:0];
+    RDAssertEqualObjects(@"café — \"why?\"\nsecond line", restored.note);
+    RDAssertEqualInt(30, restored.start);
+    RDAssertEqualInt(44, restored.end);
+}
+
+// ---- bookmarks ----
+
+RDTest(bookmarksAreKeptInReadingOrderWithOptionalLabels) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDBookmark *late = [store addBookmarkAtLocation:[RDLocation locationWithSpineIndex:3 offset:10]
+                                              label:@"the twist"];
+    RDBookmark *early = [store addBookmarkAtLocation:[RDLocation locationWithSpineIndex:0 offset:99]
+                                               label:nil];
+    RDAssertTrue(late.identifier.length > 0);
+    RDAssertTrue(![late.identifier isEqualToString:early.identifier]);
+    RDAssertTrue(early.label == nil);
+    RDAssertEqualObjects(@"the twist", late.label);
+    RDAssertEqualInt(2, store.bookmarks.count);
+    RDAssertEqualObjects(early.identifier, [[store.bookmarks objectAtIndex:0] identifier]);
+    RDAssertEqualObjects(early.location, [RDLocation locationWithSpineIndex:0 offset:99]);
+}
+
+RDTest(aBookmarkCanBeRelabelledAndRemoved) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDBookmark *bookmark =
+        [store addBookmarkAtLocation:[RDLocation locationWithSpineIndex:1 offset:5] label:@"old"];
+    RDAssertEqualObjects(@"new", [[store setLabel:@"new"
+                                     forBookmarkWithIdentifier:bookmark.identifier] label]);
+    RDAssertTrue([[store setLabel:@"  "
+                     forBookmarkWithIdentifier:bookmark.identifier] label] == nil);
+    RDAssertEqualInt(1, [[store.bookmarks objectAtIndex:0] location].spineIndex);
+    RDAssertTrue([store setLabel:@"x" forBookmarkWithIdentifier:@"unknown"] == nil);
+    RDAssertTrue([store removeBookmarkWithIdentifier:bookmark.identifier]);
+    RDAssertTrue(![store removeBookmarkWithIdentifier:bookmark.identifier]);
+    RDAssertEqualInt(0, store.bookmarks.count);
+}
+
+// ---- PDF pins ----
+
+RDTest(pinsLiveOnAPageAtAPointAndAreOrdered) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDPin *lower = [store addPinOnPage:4 x:0.5 y:0.9 text:@"lower"];
+    RDPin *upper = [store addPinOnPage:4 x:0.5 y:0.1 text:@"upper"];
+    [store addPinOnPage:1 x:0.2 y:0.2 text:@"first page"];
+    RDAssertEqualInt(4, lower.page);
+    RDAssertTrue(lower.x == 0.5 && lower.y == 0.9);
+    RDAssertEqualObjects(@"lower", lower.text);
+    NSMutableArray *texts = [NSMutableArray array];
+    for (RDPin *pin in store.pins)
+        [texts addObject:pin.text];
+    NSArray *expected = @[ @"first page", @"upper", @"lower" ];
+    RDAssertEqualObjects(expected, texts);
+    RDAssertEqualInt(2, [store pinsOnPage:4].count);
+    RDAssertEqualObjects(upper.identifier, [[[store pinsOnPage:4] objectAtIndex:0] identifier]);
+    RDAssertEqualInt(0, [store pinsOnPage:2].count);
+}
+
+RDTest(pinsOutsideThePageAreRefused) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDAssertTrue([store addPinOnPage:0 x:-0.01 y:0.5 text:@"t"] == nil);
+    RDAssertTrue([store addPinOnPage:0 x:0.5 y:1.01 text:@"t"] == nil);
+    RDAssertTrue([store addPinOnPage:0 x:NAN y:0.5 text:@"t"] == nil);
+    RDAssertTrue([store addPinOnPage:0 x:0 y:1 text:@"t"] != nil); // the corners are on the page
+    RDAssertEqualInt(1, store.pins.count);
+}
+
+RDTest(aPinsTextCanBeChangedAndThePinRemoved) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDPin *pin = [store addPinOnPage:2 x:0.3 y:0.4 text:@"before"];
+    RDPin *changed = [store setText:@"after" forPinWithIdentifier:pin.identifier];
+    RDAssertEqualObjects(@"after", changed.text);
+    RDAssertTrue(changed.x == 0.3 && changed.y == 0.4 && changed.page == 2);
+    RDAssertTrue([store setText:@"x" forPinWithIdentifier:@"unknown"] == nil);
+    RDAssertTrue([store removePinWithIdentifier:pin.identifier]);
+    RDAssertTrue(![store removePinWithIdentifier:pin.identifier]);
+}
+
+// ---- position and the whole file ----
+
+RDTest(thePositionCanBeSetAndCleared) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    [store setPosition:[RDLocation locationWithSpineIndex:5 offset:1234]];
+    RDAssertEqualObjects([RDLocation locationWithSpineIndex:5 offset:1234], store.position);
+    [store setPosition:nil];
+    RDAssertTrue(store.position == nil);
+}
+
+RDTest(everythingSurvivesTheDictionaryForm) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDHighlight *highlight = Add(store, 1, 5, 25);
+    [store setNote:@"remember" forHighlightWithIdentifier:highlight.identifier];
+    [store addBookmarkAtLocation:[RDLocation locationWithSpineIndex:2 offset:7] label:@"here"];
+    [store addPinOnPage:9 x:0.25 y:0.75 text:@"pin"];
+    [store setPosition:[RDLocation locationWithSpineIndex:2 offset:70]];
+    NSError *error = nil;
+    RDAnnotationStore *copy =
+        [RDAnnotationStore storeFromDictionary:[store dictionaryRepresentation] error:&error];
+    RDAssertTrue(copy != nil);
+    RDAssertEqualObjects(@"remember", [[copy.highlights objectAtIndex:0] note]);
+    RDAssertEqualObjects(@"here", [[copy.bookmarks objectAtIndex:0] label]);
+    RDAssertEqualObjects([RDLocation locationWithSpineIndex:2 offset:7],
+                         [[copy.bookmarks objectAtIndex:0] location]);
+    RDPin *pin = [copy.pins objectAtIndex:0];
+    RDAssertTrue(pin.page == 9 && pin.x == 0.25 && pin.y == 0.75);
+    RDAssertEqualObjects(@"pin", pin.text);
+    RDAssertEqualObjects([RDLocation locationWithSpineIndex:2 offset:70], copy.position);
+}
+
+static NSDictionary *PinForm(double x, double y) {
+    return @{
+        @"id" : @"p",
+        @"page" : [NSNumber numberWithInt:1],
+        @"x" : [NSNumber numberWithDouble:x],
+        @"y" : [NSNumber numberWithDouble:y],
+        @"text" : @"t",
+        @"created" : [NSNumber numberWithInt:1]
+    };
+}
+
+static NSDictionary *BookmarkFormWithLabel(id label) {
+    return @{
+        @"id" : @"b",
+        @"location" :
+            @{@"spine" : [NSNumber numberWithInt:1], @"offset" : [NSNumber numberWithInt:1]},
+        @"label" : label,
+        @"created" : [NSNumber numberWithInt:1]
+    };
+}
+
+RDTest(loadingRefusesMalformedBookmarksPinsAndPosition) {
+    NSNumber *one = [NSNumber numberWithInt:1];
+    NSArray *bad = @[
+        @{@"version" : one,
+          @"bookmarks" : @[ @{@"id" : @"b"} ]},
+        @{
+            @"version" : one,
+            @"bookmarks" : @[
+                @{@"id" : @"b",
+                  @"location" : @{@"spine" : @"x"},
+                  @"created" : one}
+            ]
+        },
+        @{
+            @"version" : one,
+            @"pins" : @[ @{
+                @"id" : @"p",
+                @"page" : one,
+                @"x" : [NSNumber numberWithDouble:2],
+                @"y" : one,
+                @"text" : @"t",
+                @"created" : one
+            } ]
+        },
+        @{@"version" : one,
+          @"pins" : @[ PinForm(0.5, -0.2) ]},
+        @{@"version" : one,
+          @"bookmarks" : @[ BookmarkFormWithLabel([NSNumber numberWithInt:1]) ]},
+        @{@"version" : one,
+          @"pins" : @[ @"nope" ]},
+        @{@"version" : one,
+          @"position" : @{@"spine" : one}},
+        @{@"version" : one, @"bookmarks" : @"nope"},
+    ];
+    for (NSDictionary *form in bad) {
+        NSError *error = nil;
+        RDAssertTrue([RDAnnotationStore storeFromDictionary:form error:&error] == nil);
+        RDAssertEqualInt(RDAnnotationErrorCorrupt, error.code);
+    }
+}
+
+RDTest(loadingSortsBookmarksAndPinsIntoReadingOrder) {
+    NSNumber *zero = [NSNumber numberWithInt:0];
+    NSDictionary *late = @{
+        @"id" : @"b2",
+        @"location" : @{@"spine" : [NSNumber numberWithInt:4], @"offset" : zero},
+        @"created" : zero
+    };
+    NSDictionary *early = @{
+        @"id" : @"b1",
+        @"location" : @{@"spine" : [NSNumber numberWithInt:1], @"offset" : zero},
+        @"created" : zero
+    };
+    NSDictionary *low = @{
+        @"id" : @"p2",
+        @"page" : zero,
+        @"x" : zero,
+        @"y" : [NSNumber numberWithDouble:0.8],
+        @"text" : @"low",
+        @"created" : zero
+    };
+    NSDictionary *high = @{
+        @"id" : @"p1",
+        @"page" : zero,
+        @"x" : zero,
+        @"y" : [NSNumber numberWithDouble:0.1],
+        @"text" : @"high",
+        @"created" : zero
+    };
+    NSDictionary *form = @{
+        @"version" : [NSNumber numberWithInt:1],
+        @"bookmarks" : @[ late, early ],
+        @"pins" : @[ low, high ]
+    };
+    RDAnnotationStore *store = [RDAnnotationStore storeFromDictionary:form error:NULL];
+    RDAssertEqualObjects(@"b1", [[store.bookmarks objectAtIndex:0] identifier]);
+    RDAssertEqualObjects(@"p1", [[store.pins objectAtIndex:0] identifier]);
+}
