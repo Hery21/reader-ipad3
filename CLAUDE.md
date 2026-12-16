@@ -8,7 +8,7 @@ A personal book-reader app for the user's own **iPad 3 (3rd gen, Apple A5X, 32-b
 
 ## Where we are
 
-We are in the **feasibility test** stage. The requirements below are agreed in conversation but not yet written up as a design doc, and they are not formally approved. **The feasibility test passed (Dec 16 2026):** HelloPad, built on Linux with Theos, runs on the iPad and shows "Running iOS 9.3.6". The working install route is jailbreak + AppSync, not a free Apple ID: see "Feasibility test results". Next: back to requirements, then a design doc, then a plan.
+We are in the **design** stage. **The feasibility test passed (Dec 16 2026):** HelloPad, built on Linux with Theos, runs on the iPad and shows "Running iOS 9.3.6". The working install route is jailbreak + AppSync, not a free Apple ID: see "Feasibility test results". The design is approved (**`docs/design.md`**) and the plan is written (**`docs/plan.md`**). Next: M0, the test harness, then the spikes. The user asked for best practice, good code convention and **TDD**: the plan's "How we work" section is binding.
 
 This repo holds a **throwaway hello-world test** that answers one question: can we build a 32-bit iOS 9 app on Linux, without a Mac, and install it on the iPad?
 
@@ -76,4 +76,5 @@ The iPad is actually an **iPad3,3 (cellular), iOS 9.3.6 (13G37)**.
 ## Working style the user expects
 
 - Focus on requirements before code. Brainstorm, then a design doc, then the user's approval, then a plan.
+- Test-first: red, then green, then refactor, one commit per behaviour. Core logic stays Foundation-only so it can be tested on the host; see `docs/plan.md` §1.
 - Keep solutions minimal (the "ponytail" mode is on). Say what was skipped and what is unverified.

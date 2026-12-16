@@ -1,0 +1,122 @@
+# Reader for iPad 3: implementation plan
+
+Implements [design.md](design.md) (approved Dec 16 2026). Work in the order below. Every task is test-first and ends in a commit.
+
+## 1. How we work
+
+### TDD loop
+1. Write one failing test for the next behaviour. Run it and **see it fail for the right reason**.
+2. Write the least code that passes. Run it.
+3. Refactor with the tests green.
+4. Commit. One behaviour per commit, so history can be reverted piece by piece.
+
+Fixing a bug starts with a test that reproduces it.
+
+### Where each kind of code is tested
+UIKit code can't be unit tested on Linux, and the device can't run a test loop unattended (no developer disk image on iOS 9, so `idevicedebug run` fails). So the code is split on purpose:
+
+| Layer | Contents | Tested with | Where it runs |
+|---|---|---|---|
+| `src/Core/` | Foundation-only logic: SHA-1, zip, EPUB parsing, stores, location math | A small ObjC test runner built with GNUstep on the host | Linux host, in seconds |
+| `web/` | `reader.js`, `reader.css`: anchoring, highlights, pagination maths | `node --test` plus jsdom | Linux host, in seconds |
+| `src/UI/` | View controllers, the web view bridge. Kept thin, with no logic that could live in Core or `web/` | Manual checklist, `docs/device-checklist.md` | iPad |
+
+Rules that follow from this:
+- **`src/Core/` imports only Foundation and zlib.** No UIKit, no CommonCrypto. That is what keeps it testable on the host and the device with one source.
+- Logic never goes into a view controller. If a view controller needs an `if` that matters, move it into Core or `web/` and test it there.
+- Before a milestone is done, its UI is walked through on the iPad with the checklist. Host tests passing doesn't prove the UIWebView works.
+
+### Conventions
+- **Objective-C:** ARC, `NS_ASSUME_NONNULL_BEGIN/END`, class prefix `RD`, one class per file named after it, `@property` over ivars, lightweight generics on collections. Fallible methods return `nil` or `NO` with an `NSError **`. No force-unwrapping, no `@try`, no silent failures.
+- **JavaScript:** ES5 only (iOS 9 Safari), `'use strict'`, one IIFE exposing a single `Reader` global, no dependencies in the shipped code.
+- **Formatting:** `.clang-format` in the repo (the Theos toolchain ships `clang-format`). `make format-check` fails on a diff.
+- **Comments** only for the why. Known shortcuts get `shortcut: <limit>, <when to upgrade>`.
+- **Commits:** `subsystem: imperative description`, for example `core: parse EPUB spine`. Subsystems: `core`, `web`, `ui`, `build`, `docs`.
+- **Dependencies:** none in the app. Dev-only: GNUstep (host Objective-C tests), Node 22 with jsdom (JS tests).
+
+### Repo layout (after M0)
+```
+Makefile               Theos app (Reader)
+Resources/Info.plist
+src/Core/  src/UI/     Objective-C
+web/                   reader.js, reader.css (copied into the bundle)
+tests/core/            ObjC tests + RDTest.h runner     (run: make test-core)
+tests/web/             node tests                        (run: make test-web)
+tests/fixtures/        tiny hand-made EPUB/XHTML inputs
+docs/                  design, plan, device checklist
+samples/               real books and PDFs, gitignored
+```
+`make test` runs both suites. Nothing is merged to main with a red test.
+
+## 2. Milestones
+
+### M0: harness and repo restructure
+**Done when:** `make test` is green on a trivial test in each suite, and `make` still builds an installable IPA.
+1. **You run:** `sudo apt install gobjc libgnustep-base-dev gnustep-make zlib1g-dev`. Then I build a hello test against GNUstep. *Risk:* GNUstep's Foundation differs from Apple's in corners (`NSXMLParser`, `NSJSONSerialization` formatting). If it is unusable, the fallback is a Core test runner on the device, and the loop gets slower and manual. I'll tell you if we get there.
+2. `RDTest.h`, a runner of about 40 lines with `RDAssertEqual`, `RDAssertTrue` and a test-discovery macro. XCTest isn't available on Linux.
+3. `tests/web` with Node's built-in test runner plus jsdom. The first test loads a fixture chapter and finds its text nodes.
+4. Rename HelloPad into the `Reader` app (`dev.local.reader`, a placeholder; see design §7). Move the code into `src/`. Keep `build-ipa.sh`. Add `.clang-format`, `make format-check`, `docs/device-checklist.md` (empty headings).
+5. A deploy script `deploy.sh`: build, `ideviceinstaller install`.
+
+### M1: spikes (design §5), before any real feature
+Throwaway code in `spikes/`, deleted or folded in afterwards. The goal is to find out whether the design holds. Outcomes get written into design.md.
+1. **Anchoring logic (TDD, `web/anchor.js`):** text offset ↔ DOM range. Tests: offset stays correct across inline tags, multiple text nodes, whitespace, and after wrapping a range in a highlight span.
+2. **Spike A, paged mode:** CSS columns plus JS paging on the iPad with a long real chapter. Measure smoothness and whether text selection works.
+3. **Spike B, selection menu:** do Highlight and Note appear beside Define in `UIMenuController` on iOS 9?
+4. **Spike C, anchoring on device:** a highlight survives a font-size change and rotation.
+5. **Spike D, large PDF:** a 300-page image-heavy PDF with tiled rendering. Watch scroll smoothness and memory warnings.
+
+**Decision gate:** I report the results and propose any design change. You approve before M2. If Spike A fails, the fallback is JS-measured pagination (design §5).
+
+### M2: Core logic (host TDD, no UI)
+Each item starts from a failing test, using fixtures in `tests/fixtures/`.
+1. `RDSHA1`: tested against the known test vectors (empty string, `abc`, the long one, a million `a`s).
+2. `RDZipArchive`: list entries, read stored and deflated entries, reject a truncated file, a bad CRC and an entry path that escapes the destination (`../`).
+3. `RDEPUBPackage`: container.xml to OPF path, then metadata, manifest, spine, cover, and the TOC from NCX and from `nav.xhtml`. Errors for a missing OPF, a spine item missing from the manifest, and a non-EPUB zip.
+4. `RDLocation` and progress maths: spine index plus offset to a percentage and back, and clamping.
+5. `RDAnnotationStore`: round-trip JSON, atomic writes, an unknown file version is rejected without clobbering the file, a corrupt file moves aside to `.bad` and the store starts empty, and highlight, note and bookmark CRUD.
+6. `RDLibrary`: `library.json` and import. Same file imported twice is the same book, a missing original file is handled, and sort orders.
+
+### M3: EPUB reader (UI)
+1. `reader.css` and `ReaderSettings` map theme, font, spacing and margins to CSS variables. The mapping is tested in Core or `web/`.
+2. `EPUBReaderViewController`: load a chapter into the web view, inject CSS and JS, chapter-to-chapter navigation.
+3. **Scroll mode**, then **paged mode** (using the spike results).
+4. Position save and restore (`RDLocation`), rotation handling, progress display (% plus chapter name).
+5. TOC screen, reader settings panel, brightness slider.
+
+### M4: annotations
+1. Highlights: JS draws and removes them (jsdom tests), the selection menu item, the colour picker, tap-to-edit.
+2. Notes: popup editor, margin icon placement, stacking several notes in one paragraph (the grouping logic is tested in `web/`).
+3. Bookmarks.
+4. The per-book annotations list, with jump-to.
+5. Re-anchoring: when `quote` doesn't match at the stored offset, search nearby (tested).
+
+### M5: library and import
+1. Grid UI with cover, title and progress, plus sort options and delete.
+2. "Open in…" handler.
+3. `Inbox-USB` scan on launch and on return to the foreground.
+4. `push-book.sh` on the Linux side (`afcclient --documents`).
+5. Cover extraction for EPUB, thumbnail for PDF.
+
+### M6: PDF reader
+1. Tiled page rendering with ±1 page kept in memory.
+2. Thumbnail strip, jump to page.
+3. Bookmarks and note pins (`x`, `y` normalised, tested in Core).
+4. Memory check against the large sample from Spike D.
+
+### M7: polish and acceptance
+- Walk the whole checklist on the iPad, on both orientations.
+- Profile against the design §4 budget: page turn under 100 ms, a typical book opens in under 1.5 s.
+- Update `CLAUDE.md` and `design.md` with what was learned.
+
+## 3. Risks and what we do about them
+| Risk | Handling |
+|---|---|
+| GNUstep results differ from Apple's Foundation | Core tests also run once on the device before each milestone is called done (a "Run tests" row in a debug section of the settings screen, which writes results to `Documents/test-results.txt`, fetched with `afcclient`) |
+| Paged mode too slow or janky in UIWebView | Spike A, then the JS-measured fallback |
+| Selection menu can't be customised on iOS 9 | Spike B, then a floating toolbar of our own over the selection |
+| Carbon jailbreak lost after a reboot | Accepted. Re-run Carbon before opening the app |
+| A bug corrupts annotations | Atomic writes, a version field, `.bad` quarantine, and tests for each (M2.5) |
+
+## 4. Not in this plan
+Everything in design §2 "Out of scope" and the v2 list. No CI: there is no remote yet and the device can't be reached from one.
