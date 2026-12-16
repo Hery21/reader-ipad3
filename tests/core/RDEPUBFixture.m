@@ -48,4 +48,46 @@
                                    error:NULL];
 }
 
++ (NSData *)epubDataWithTitle:(NSString *)title author:(NSString *)author cover:(NSData *)cover {
+    NSMutableString *metadata = [NSMutableString string];
+    if (title)
+        [metadata appendFormat:@"<dc:title>%@</dc:title>", title];
+    if (author)
+        [metadata appendFormat:@"<dc:creator>%@</dc:creator>", author];
+    NSMutableString *manifest = [NSMutableString
+        stringWithString:
+            @"<item id=\"c1\" href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\"/>"];
+    NSMutableArray *entries = [NSMutableArray array];
+    if (cover) {
+        [manifest appendString:@"<item id=\"cov\" href=\"cover.jpg\" media-type=\"image/jpeg\" "
+                               @"properties=\"cover-image\"/>"];
+        [entries addObject:@{@"name" : @"cover.jpg", @"data" : cover}];
+    }
+    NSString *opf = [self opfWithMetadata:metadata
+                                 manifest:manifest
+                                    spine:@"<itemref idref=\"c1\"/>"];
+    [entries addObject:@{
+        @"name" : @"mimetype",
+        @"data" : [@"application/epub+zip" dataUsingEncoding:NSUTF8StringEncoding]
+    }];
+    [entries addObject:@{
+        @"name" : @"META-INF/container.xml",
+        @"data" : [[self containerPointingAt:@"content.opf"] dataUsingEncoding:NSUTF8StringEncoding]
+    }];
+    [entries addObject:@{
+        @"name" : @"content.opf",
+        @"data" : [opf dataUsingEncoding:NSUTF8StringEncoding]
+    }];
+    [entries addObject:@{
+        @"name" : @"ch1.xhtml",
+        @"data" : [@"<html><body><p>Hello</p></body></html>" dataUsingEncoding:NSUTF8StringEncoding]
+    }];
+    return [RDZipBuilder zipWithEntries:entries comment:nil];
+}
+
++ (NSData *)pdfData {
+    return [@"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+        dataUsingEncoding:NSUTF8StringEncoding];
+}
+
 @end

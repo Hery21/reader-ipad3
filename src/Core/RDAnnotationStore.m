@@ -1,5 +1,6 @@
 #import "RDAnnotationStore.h"
 #import "RDJSONFile.h"
+#import "RDJSONValues.h"
 
 NSString *const RDAnnotationErrorDomain = @"RDAnnotationErrorDomain";
 const NSUInteger RDHighlightColorCount = 5;
@@ -14,22 +15,6 @@ static NSError *StoreError(RDAnnotationError code, NSString *message) {
 
 static NSNumber *Count(NSUInteger value) {
     return [NSNumber numberWithUnsignedInteger:value];
-}
-
-static BOOL ReadCount(NSDictionary *dictionary, NSString *key, NSUInteger *value) {
-    id number = [dictionary objectForKey:key];
-    if (![number isKindOfClass:[NSNumber class]])
-        return NO;
-    double raw = [number doubleValue];
-    if (raw < 0 || raw != floor(raw) || raw > 4294967295.0)
-        return NO;
-    *value = (NSUInteger)raw;
-    return YES;
-}
-
-static NSString *ReadString(NSDictionary *dictionary, NSString *key) {
-    id string = [dictionary objectForKey:key];
-    return [string isKindOfClass:[NSString class]] ? string : nil;
 }
 
 /// The string, or nil if it is nil, empty or only whitespace.
@@ -138,12 +123,12 @@ static NSComparisonResult Compare(double a, double b) {
     if (![form isKindOfClass:[NSDictionary class]])
         return nil;
     NSUInteger spine, start, end, color;
-    NSString *identifier = ReadString(form, @"id"), *quote = ReadString(form, @"quote");
+    NSString *identifier = RDJSONReadString(form, @"id"), *quote = RDJSONReadString(form, @"quote");
     id created = [form objectForKey:@"created"];
     if (!identifier.length || !quote || ![created isKindOfClass:[NSNumber class]])
         return nil;
-    if (!ReadCount(form, @"spine", &spine) || !ReadCount(form, @"start", &start) ||
-        !ReadCount(form, @"end", &end) || !ReadCount(form, @"color", &color))
+    if (!RDJSONReadCount(form, @"spine", &spine) || !RDJSONReadCount(form, @"start", &start) ||
+        !RDJSONReadCount(form, @"end", &end) || !RDJSONReadCount(form, @"color", &color))
         return nil;
     if (end <= start || color >= RDHighlightColorCount)
         return nil;
@@ -225,7 +210,7 @@ static NSComparisonResult CompareHighlights(RDHighlight *a, RDHighlight *b, void
 + (RDBookmark *)bookmarkFromDictionary:(NSDictionary *)form {
     if (![form isKindOfClass:[NSDictionary class]])
         return nil;
-    NSString *identifier = ReadString(form, @"id");
+    NSString *identifier = RDJSONReadString(form, @"id");
     RDLocation *location = [RDLocation locationFromDictionary:[form objectForKey:@"location"]];
     id created = [form objectForKey:@"created"], label = [form objectForKey:@"label"];
     if (!identifier.length || !location || ![created isKindOfClass:[NSNumber class]])
@@ -314,10 +299,10 @@ static BOOL IsOnPage(double coordinate) {
     if (![form isKindOfClass:[NSDictionary class]])
         return nil;
     NSUInteger page;
-    NSString *identifier = ReadString(form, @"id"), *text = ReadString(form, @"text");
+    NSString *identifier = RDJSONReadString(form, @"id"), *text = RDJSONReadString(form, @"text");
     id x = [form objectForKey:@"x"], y = [form objectForKey:@"y"],
        created = [form objectForKey:@"created"];
-    if (!identifier.length || !text || !ReadCount(form, @"page", &page))
+    if (!identifier.length || !text || !RDJSONReadCount(form, @"page", &page))
         return nil;
     if (![x isKindOfClass:[NSNumber class]] || ![y isKindOfClass:[NSNumber class]] ||
         ![created isKindOfClass:[NSNumber class]])

@@ -1,15 +1,5 @@
 #import "RDLocation.h"
-#import <math.h>
-
-static BOOL ReadCount(id value, NSUInteger *count) {
-    if (![value isKindOfClass:[NSNumber class]])
-        return NO;
-    double number = [value doubleValue];
-    if (number < 0 || number != floor(number) || number > 4294967295.0)
-        return NO;
-    *count = (NSUInteger)number;
-    return YES;
-}
+#import "RDJSONValues.h"
 
 @implementation RDLocation
 
@@ -27,8 +17,8 @@ static BOOL ReadCount(id value, NSUInteger *count) {
     if (![dictionary isKindOfClass:[NSDictionary class]])
         return nil;
     NSUInteger spine, offset;
-    if (!ReadCount([dictionary objectForKey:@"spine"], &spine) ||
-        !ReadCount([dictionary objectForKey:@"offset"], &offset))
+    if (!RDJSONCountFromValue([dictionary objectForKey:@"spine"], &spine) ||
+        !RDJSONCountFromValue([dictionary objectForKey:@"offset"], &offset))
         return nil;
     return [self locationWithSpineIndex:spine offset:offset];
 }
