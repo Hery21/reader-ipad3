@@ -67,6 +67,8 @@ static UIImage *RenderPage(CGPDFPageRef page, CGFloat w, CGFloat h, CGFloat scal
 @property(nonatomic) CFTimeInterval autoStart;
 @property(nonatomic) double startMB, peakMB, openMs;
 @property(nonatomic) NSInteger warnings;
+@property(nonatomic) BOOL suiteMode, suiteStarted;
+@property(nonatomic, strong) NSMutableArray *jobs;
 // Bitmap mode: whole pages drawn once, off the main thread, into a small cache.
 @property(nonatomic) BOOL useBitmaps;
 @property(nonatomic) CGFloat renderScale;
@@ -123,6 +125,51 @@ static UIImage *RenderPage(CGPDFPageRef page, CGFloat w, CGFloat h, CGFloat scal
     [found addObjectsFromArray:[[NSBundle mainBundle] pathsForResourcesOfType:@"pdf" inDirectory:nil]];
     self.files = [found sortedArrayUsingSelector:@selector(compare:)];
     [self say:self.files.count ? @"loading..." : @"No PDFs in the app (put them in samples/ and redeploy)"];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (self.suiteMode && !self.suiteStarted) { self.suiteStarted = YES; [self runSuite]; }
+}
+
+// Automated run: every PDF at 1x and 2x. Time to the first image and to the sharp page after a jump
+// to page 200, then a slow auto-scroll for blank frames and memory.
+- (void)runSuite {
+    self.useBitmaps = YES;
+    self.jobs = [NSMutableArray array];
+    for (NSUInteger f = 0; f < self.files.count; f++) for (NSNumber *scale in @[ @1, @2 ]) [self.jobs addObject:@[ @(f), scale ]];
+    [self nextJob];
+}
+
+- (void)nextJob {
+    if (!self.jobs.count) {
+        NSLog(@"SPIKE {\"suite\":\"pdf\",\"done\":true}");
+        [self dismissViewControllerAnimated:NO completion:nil];
+        return;
+    }
+    NSArray *job = self.jobs.firstObject;
+    [self.jobs removeObjectAtIndex:0];
+    self.fileIndex = [job[0] integerValue];
+    self.renderScale = [job[1] doubleValue];
+    [self openFile:self.fileIndex];
+    NSInteger target = MIN(199, (NSInteger)self.pageCount - 1);
+    self.scroll.contentOffset = CGPointMake(0, target * self.rowHeight);
+    [self pollTarget:target start:CACurrentMediaTime() firstImage:-1];
+}
+
+- (void)pollTarget:(NSInteger)target start:(CFTimeInterval)t0 firstImage:(double)first {
+    double now = (CACurrentMediaTime() - t0) * 1000;
+    UIImageView *v = (UIImageView *)self.pageViews[@(target)];
+    BOOL haveImage = [v isKindOfClass:[UIImageView class]] && v.image != nil;
+    BOOL sharp = [self.images objectForKey:@(target)] != nil;
+    if (haveImage && first < 0) first = now;
+    if (sharp || now > 10000) {
+        NSLog(@"SPIKE {\"suite\":\"pdf\",\"check\":\"jump to page %ld\",\"file\":\"%@\",\"scale\":%.0f,\"firstImageMs\":%.0f,\"sharpMs\":%.0f,\"timedOut\":%d}",
+              (long)target + 1, [self.files[self.fileIndex % self.files.count] lastPathComponent], self.renderScale, first, now, !sharp);
+        [self autoTapped];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self pollTarget:target start:t0 firstImage:first]; });
 }
 
 - (void)viewDidLayoutSubviews {
@@ -320,9 +367,11 @@ static UIImage *RenderPage(CGPDFPageRef page, CGFloat w, CGFloat h, CGFloat scal
         [gaps sortUsingSelector:@selector(compare:)];
         NSUInteger over = 0;
         for (NSNumber *g in gaps) if (g.doubleValue > 34) over++;
-        [self say:[NSString stringWithFormat:@"{\"test\":\"D scroll\",\"pagesPassed\":%.0f,\"frames\":%lu,\"medianMs\":%.0f,\"p95Ms\":%.0f,\"maxMs\":%.0f,\"over34ms\":%lu,\"startMB\":%.0f,\"peakMB\":%.0f,\"memWarnings\":%ld,\"mode\":\"%@\",\"scale\":%.0f,\"blankFrames\":%ld}",
+        [self say:[NSString stringWithFormat:@"{\"test\":\"D scroll\",\"pagesPassed\":%.0f,\"frames\":%lu,\"medianMs\":%.0f,\"p95Ms\":%.0f,\"maxMs\":%.0f,\"over34ms\":%lu,\"startMB\":%.0f,\"peakMB\":%.0f,\"memWarnings\":%ld,\"mode\":\"%@\",\"scale\":%.0f,\"blankFrames\":%ld,\"file\":\"%@\"}",
             y / self.rowHeight, (unsigned long)gaps.count, [gaps[gaps.count / 2] doubleValue], [gaps[(NSUInteger)(gaps.count * 0.95)] doubleValue],
-            [gaps.lastObject doubleValue], (unsigned long)over, self.startMB, self.peakMB, (long)self.warnings, self.useBitmaps ? @"bitmap" : @"tiled", self.renderScale, (long)self.blankTicks]];
+            [gaps.lastObject doubleValue], (unsigned long)over, self.startMB, self.peakMB, (long)self.warnings, self.useBitmaps ? @"bitmap" : @"tiled", self.renderScale, (long)self.blankTicks,
+            [self.files[self.fileIndex % self.files.count] lastPathComponent]]];
+        if (self.suiteMode) dispatch_async(dispatch_get_main_queue(), ^{ [self nextJob]; });
         return;
     }
     self.scroll.contentOffset = CGPointMake(0, y);

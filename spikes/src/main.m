@@ -21,6 +21,7 @@
 @end
 
 @interface SpikePDFController : UIViewController
+@property(nonatomic) BOOL suiteMode; // run the automated PDF checks, then dismiss
 @end
 
 @interface SpikeController : UIViewController <UIWebViewDelegate>
@@ -31,6 +32,7 @@
 @property(nonatomic, strong) CADisplayLink *link;
 @property(nonatomic, strong) NSTimer *turnTimer;
 @property(nonatomic) NSInteger turnIndex, turnCount;
+@property(nonatomic) BOOL resumeAfterTurns;
 @end
 
 @implementation SpikeController
@@ -39,8 +41,8 @@
     self.view.backgroundColor = [UIColor whiteColor];
     self.bar = [UIToolbar new];
     UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
-    NSArray *titles = @[ @"Scroll", @"CSS paged", @"Native paged", @"A-", @"A+", @"Turn test", @"PDF" ];
-    NSArray *actions = @[ @"scroll", @"paged", @"native", @"smaller", @"larger", @"turns", @"pdf" ];
+    NSArray *titles = @[ @"Scroll", @"CSS paged", @"Native paged", @"A-", @"A+", @"Turns", @"PDF", @"Run all" ];
+    NSArray *actions = @[ @"scroll", @"paged", @"native", @"smaller", @"larger", @"turns", @"pdf", @"suite" ];
     NSMutableArray *items = [NSMutableArray array];
     for (NSUInteger i = 0; i < titles.count; i++) {
         UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithTitle:titles[i] style:UIBarButtonItemStylePlain target:self action:NSSelectorFromString([actions[i] stringByAppendingString:@"Tapped"])];
@@ -139,6 +141,7 @@
         for (NSNumber *g in gaps) if (g.doubleValue > 34) over++;
         [self say:[NSString stringWithFormat:@"{\"test\":\"A native turns\",\"turns\":%ld,\"frames\":%lu,\"medianMs\":%.0f,\"p95Ms\":%.0f,\"maxMs\":%.0f,\"over34ms\":%lu}",
             (long)self.turnIndex, (unsigned long)gaps.count, [gaps[gaps.count / 2] doubleValue], [gaps[(NSUInteger)(gaps.count * 0.95)] doubleValue], [gaps.lastObject doubleValue], (unsigned long)over]];
+        if (self.resumeAfterTurns) { self.resumeAfterTurns = NO; [self js:@"Spike.suiteResume()"]; }
         return;
     }
     self.turnIndex++;
@@ -157,6 +160,36 @@
     [self js:@"Spike.setMode('native')"];
 }
 
+- (void)suiteTapped {
+    [UIApplication sharedApplication].idleTimerDisabled = YES; // keep the iPad awake for the whole run
+    [self say:@"suite running - do not touch the iPad"];
+    [self js:@"Spike.runSuite()"];
+}
+- (void)resumeSuiteAfter:(double)seconds {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self js:@"Spike.suiteResume()"]; });
+}
+// Commands from the automated suite in spike.js: do the native part, then tell the script to go on.
+- (void)runSuiteCommand:(NSDictionary *)d {
+    NSString *name = d[@"name"];
+    if ([name isEqualToString:@"mode"]) {
+        NSString *m = d[@"mode"];
+        if ([m isEqualToString:@"scroll"]) [self scrollTapped]; else if ([m isEqualToString:@"paged"]) [self pagedTapped]; else [self nativeTapped];
+        [self resumeSuiteAfter:0.8];
+    } else if ([name isEqualToString:@"rotate"]) {
+        UIInterfaceOrientation o = [d[@"to"] isEqualToString:@"landscape"] ? UIInterfaceOrientationLandscapeLeft : UIInterfaceOrientationPortrait;
+        [[UIDevice currentDevice] setValue:@(o) forKey:@"orientation"];
+        [UIViewController attemptRotationToDeviceOrientation];
+        [self resumeSuiteAfter:1.5];
+    } else if ([name isEqualToString:@"nativeTurns"]) {
+        self.resumeAfterTurns = YES;
+        [self runNativeTurns:[d[@"pages"] integerValue]];
+    } else if ([name isEqualToString:@"pdfSuite"]) {
+        SpikePDFController *pdf = [SpikePDFController new];
+        pdf.suiteMode = YES;
+        [self presentViewController:pdf animated:NO completion:nil];
+    }
+}
+
 - (void)pdfTapped { [self presentViewController:[SpikePDFController new] animated:YES completion:nil]; }
 - (void)smallerTapped { [self js:@"Spike.setFont(-2)"]; }
 - (void)largerTapped { [self js:@"Spike.setFont(2)"]; }
@@ -164,6 +197,11 @@
 
 - (BOOL)webView:(UIWebView *)w shouldStartLoadWithRequest:(NSURLRequest *)r navigationType:(UIWebViewNavigationType)t {
     if ([r.URL.scheme isEqualToString:@"spike"]) {
+        if ([r.URL.host isEqualToString:@"cmd"]) {
+            NSString *json = [r.URL.query stringByRemovingPercentEncoding];
+            [self runSuiteCommand:[NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil]];
+            return NO;
+        }
         if ([r.URL.host isEqualToString:@"probe"]) {
             NSString *json = [r.URL.query stringByRemovingPercentEncoding];
             NSDictionary *d = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];

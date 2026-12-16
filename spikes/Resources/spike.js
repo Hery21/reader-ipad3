@@ -6,7 +6,7 @@
   var mode = 'scroll', page = 0, pages = 1, fontPx = 20, highlights = [], busy = false;
   // The reading position is stored, not re-read from the screen: a page starts at or before the
   // text you were reading, so re-reading it after each relayout drifts backwards.
-  var position = Reader.Position.create();
+  var position = Reader.Position.create(), lastLayoutMs = 0;
   function currentPage() { return mode === 'native' ? Math.round(window.pageXOffset / pageWidth()) : page; }
   function userMoved() { position.moved(currentPage(), firstVisibleOffset()); }
 
@@ -107,6 +107,7 @@
     var sel = window.getSelection();
     var saved = sel.rangeCount && !sel.isCollapsed ? Anchor.offsetsOf(root, sel.getRangeAt(0)) : null;
     var before = position.anchor(), ms = layout();
+    lastLayoutMs = Math.round(ms);
     root.style.visibility = 'hidden'; // no flash of the wrong page while the scroll view catches up
     unwrapAll(); highlights.forEach(function (h) { wrap(h.start, h.end); });
     goToOffset(before);
@@ -125,9 +126,9 @@
     setMode: function (m) { mode = m; relayout('mode ' + m); },
     setFont: function (delta) { fontPx = Math.max(12, Math.min(40, fontPx + delta)); relayout('font ' + fontPx); },
     rotated: function () { relayout('rotate ' + window.innerWidth + 'x' + window.innerHeight); },
-    turnTest: function () {
+    turnTest: function (cb) {
       if (mode === 'native') return post('nativeTurns', { pages: pages });
-      if (mode !== 'paged' || busy) return post('result', { test: 'A', error: 'switch to a paged mode first' });
+      if (mode !== 'paged' || busy) { post('result', { test: 'A', error: 'switch to a paged mode first' }); if (cb) cb(); return; }
       busy = true; showPage(0, false);
       var stamps = [], running = true, turns = Math.min(30, pages - 1), done = 0;
       (function tick(ts) { if (!running) return; stamps.push(ts); requestAnimationFrame(tick); })(performance.now());
@@ -139,6 +140,7 @@
           post('result', { test: 'A turns', pages: pages, turns: done, frames: gaps.length,
             medianMs: Math.round(gaps[Math.floor(gaps.length / 2)]), p95Ms: Math.round(gaps[Math.floor(gaps.length * 0.95)]),
             maxMs: Math.round(gaps[gaps.length - 1]), over34ms: gaps.filter(function (g) { return g > 34; }).length });
+          if (cb) cb();
           return;
         }
         showPage(page + 1, true); done++;
@@ -156,6 +158,110 @@
       window.getSelection().removeAllRanges();
       post('result', { test: 'B highlight', start: h.start, end: h.end, quote: h.quote.slice(0, 40), highlights: highlights.length });
     }
+  };
+
+
+  // ---- automated suite: Spike.runSuite() runs every check without anyone touching the screen ----
+  var pendingResume = null, passed = 0, failed = 0;
+  function native(name, args, cb) { pendingResume = cb; args = args || {}; args.name = name; post('cmd', args); }
+  function wait(ms, cb) { setTimeout(cb, ms); }
+  function check(name, ok, detail) {
+    if (ok) passed++; else failed++;
+    post('result', { suite: 'web', check: name, ok: ok, detail: detail || '' });
+  }
+  function anchorOnScreen() {
+    var r = Anchor.rangeFor(root, position.anchor(), position.anchor() + 1);
+    if (!r) return false;
+    var rect = r.getBoundingClientRect();
+    return rect.height > 0 && rect.left >= -1 && rect.left < pageWidth();
+  }
+  function suiteLayouts(done) {
+    var list = ['scroll', 'paged', 'native'], i = 0;
+    (function nextMode() {
+      if (i >= list.length) return done();
+      var m = list[i++];
+      native('mode', { mode: m }, function () {
+        check('layout ' + m, true, 'pages=' + pages + ' layoutMs=' + lastLayoutMs);
+        if (m !== 'scroll') check('more than one page in ' + m, pages > 1, 'pages=' + pages);
+        nextMode();
+      });
+    })();
+  }
+  function suitePosition(m) {
+    return function (done) {
+      native('mode', { mode: m }, function () {
+        var target = Math.min(12, pages - 2);
+        if (m === 'native') window.scrollTo(target * pageWidth(), 0); else showPage(target, false);
+        wait(700, function () { // the scroll event and its debounce have to land first
+          userMoved();
+          var page0 = currentPage(), anchor0 = position.anchor();
+          check(m + ': a user move sets the anchor', anchor0 > 0 && page0 === target, 'page ' + page0 + ' anchor ' + anchor0);
+          var deltas = [2, 2, 2, -2, -2, -2], i = 0, allVisible = true, seen = [];
+          (function stepFont() {
+            if (i >= deltas.length) {
+              check(m + ': anchor on screen after every font change', allVisible, 'pages seen ' + seen.join(','));
+              check(m + ': same page after A+ x3 then A- x3', currentPage() === page0, 'page ' + currentPage() + ' vs ' + page0);
+              check(m + ': anchor never changed', position.anchor() === anchor0, '' + position.anchor() + ' vs ' + anchor0);
+              return done();
+            }
+            Spike.setFont(deltas[i++]);
+            wait(700, function () { seen.push(currentPage()); if (!anchorOnScreen()) allVisible = false; stepFont(); });
+          })();
+        });
+      });
+    };
+  }
+  function suiteHighlights(done) {
+    native('mode', { mode: 'native' }, function () {
+      highlights = []; unwrapAll();
+      var start = position.anchor();
+      [[start, start + 30], [start + 200, start + 230]].forEach(function (r) {
+        var rng = Anchor.rangeFor(root, r[0], r[1]);
+        highlights.push({ start: r[0], end: r[1], quote: rng.toString() }); wrap(r[0], r[1]);
+      });
+      var v = verify();
+      check('two highlights placed', v.ok === 2 && v.spans >= 2, 'ok ' + v.ok + ' spans ' + v.spans);
+      var deltas = [2, -2], i = 0;
+      (function stepFont() {
+        if (i >= deltas.length) return done();
+        Spike.setFont(deltas[i++]);
+        wait(700, function () {
+          var v2 = verify();
+          check('highlights intact after font change ' + i, v2.ok === 2 && v2.spans >= 2, 'ok ' + v2.ok + ' spans ' + v2.spans);
+          stepFont();
+        });
+      })();
+    });
+  }
+  function suiteRotate(done) {
+    native('mode', { mode: 'native' }, function () {
+      var page0 = currentPage();
+      native('rotate', { to: 'landscape' }, function () {
+        wait(900, function () {
+          check('anchor on screen in landscape', anchorOnScreen(), window.innerWidth + 'x' + window.innerHeight);
+          native('rotate', { to: 'portrait' }, function () {
+            wait(900, function () {
+              check('back on the same page after rotating there and back', currentPage() === page0, 'page ' + currentPage() + ' vs ' + page0);
+              done();
+            });
+          });
+        });
+      });
+    });
+  }
+  function suiteCssTurns(done) { native('mode', { mode: 'paged' }, function () { Spike.turnTest(done); }); }
+  function suiteNativeTurns(done) { native('mode', { mode: 'native' }, function () { native('nativeTurns', { pages: pages }, done); }); }
+
+  Spike.suiteResume = function () { var r = pendingResume; pendingResume = null; if (r) r(); };
+  Spike.runSuite = function () {
+    var steps = [suiteLayouts, suitePosition('paged'), suitePosition('native'), suiteHighlights, suiteRotate, suiteCssTurns, suiteNativeTurns];
+    passed = failed = 0;
+    (function next() {
+      var step = steps.shift();
+      if (step) return step(next);
+      post('result', { suite: 'web', done: true, passed: passed, failed: failed });
+      native('pdfSuite', {}, null);
+    })();
   };
 
   // iOS only fires click for elements it thinks are clickable, and taps in the margin hit <html>.
