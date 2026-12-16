@@ -4,6 +4,10 @@
   'use strict';
   var PAD = 24, root = document.body, Anchor = Reader.Anchor;
   var mode = 'scroll', page = 0, pages = 1, fontPx = 20, highlights = [], busy = false;
+  // The reading position is stored, not re-read from the screen: a page starts at or before the
+  // text you were reading, so re-reading it after each relayout drifts backwards.
+  var anchor = 0, quietUntil = 0;
+  function userMoved() { if (Date.now() >= quietUntil) anchor = firstVisibleOffset(); }
 
   function post(kind, data) {
     window.location = 'spike://' + kind + '?' + encodeURIComponent(JSON.stringify(data));
@@ -93,7 +97,8 @@
   function relayout(label) {
     var sel = window.getSelection();
     var saved = sel.rangeCount && !sel.isCollapsed ? Anchor.offsetsOf(root, sel.getRangeAt(0)) : null;
-    var before = firstVisibleOffset(), ms = layout();
+    var before = anchor, ms = layout();
+    quietUntil = Date.now() + 800; // ignore the scroll events our own repositioning causes
     unwrapAll(); highlights.forEach(function (h) { wrap(h.start, h.end); });
     goToOffset(before);
     if (saved) { // the native selection overlay does not reflow by itself
@@ -102,8 +107,9 @@
       if (again) sel.addRange(again);
     }
     var after = firstVisibleOffset(), v = verify();
+    quietUntil = Date.now() + 800;
     post('result', { test: 'C ' + label, layoutMs: Math.round(ms), pages: pages,
-      posBefore: before, posAfter: after, drift: Math.abs(after - before), highlights: v.ok + '/' + v.total, spans: v.spans, bad: v.bad });
+      anchor: before, firstVisible: after, drift: Math.abs(after - before), highlights: v.ok + '/' + v.total, spans: v.spans, bad: v.bad });
   }
 
   window.Spike = {
@@ -150,6 +156,9 @@
     var x = e.clientX / pageWidth();
     if (mode === 'native') page = Math.round(window.pageXOffset / pageWidth());
     if (x > 0.66) showPage(page + 1, true); else if (x < 0.33) showPage(page - 1, true);
+    setTimeout(userMoved, 350);
   });
+  var scrollTimer;
+  window.addEventListener('scroll', function () { clearTimeout(scrollTimer); scrollTimer = setTimeout(userMoved, 150); });
   layout();
 })();
