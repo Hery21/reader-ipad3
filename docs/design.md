@@ -87,6 +87,14 @@ Everything is plain UIKit and Objective-C in one Theos app target. There are no 
 - **Margin note icons** are absolutely positioned elements in the page margin, level with the paragraph's top. Notes in the same block element are grouped into one icon. The margin setting always reserves room for the icon.
 - **Selection menu:** a `UIWebView` subclass adds **Highlight** and **Note** items with `UIMenuController`, and keeps the system Copy and Define items.
 
+### 3.2a Reading position rule (decided in M1)
+- The reader stores one **anchor**: the text offset of the first visible character, as of the last time the reader turned a page or scrolled.
+- After a font-size change or rotation, the view lands on **the page that contains the anchor**. The text the reader was on is therefore always on screen, though the page may start a little earlier.
+- A layout change **never changes the anchor**. Only the reader turning or scrolling to another page does, and scroll events that merely echo our own placement are ignored (`web/position.js`).
+- Result: **A+ then A- returns to exactly the same page**, with no drift however many times the size changes.
+- The anchor is what is saved as the book's position (§3.4).
+- Selection: iOS's selection overlay does not reflow when the layout changes, so a layout change clears the selection.
+
 ### 3.3 PDF pipeline
 - `CGPDFDocumentRef`, with one `CATiledLayer`-backed view per page. Page views are reused in a `UIScrollView`, so only the visible pages ±1 are kept in memory.
 - Thumbnails are rendered lazily on a background queue and cached as JPEGs in `Library/Caches/Thumbs/<bookID>/`.
