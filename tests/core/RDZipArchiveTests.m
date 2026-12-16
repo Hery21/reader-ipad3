@@ -130,3 +130,86 @@ RDTest(zipDetectsACorruptDeflateStream) {
     RDAssertTrue([archive dataForEntry:@"a" error:&error] == nil);
     RDAssertEqualInt(RDZipErrorCorruptEntry, error.code);
 }
+
+RDTest(zipRejectsATruncatedArchive) {
+    NSData *zip = [RDZipBuilder zipWithEntries:@[ Entry(@"a", @"hello"), Entry(@"b", @"world") ]
+                                       comment:nil];
+    for (NSUInteger cut = 1; cut < zip.length;
+         cut += 7) { // every prefix must fail cleanly, never crash
+        NSError *error = nil;
+        RDZipArchive *archive =
+            [RDZipArchive archiveWithData:[zip subdataWithRange:NSMakeRange(0, zip.length - cut)]
+                                    error:&error];
+        RDAssertTrue(archive == nil);
+        RDAssertTrue(error != nil);
+    }
+}
+
+RDTest(zipRejectsAnEntryWhoseDataRunsPastTheEnd) {
+    NSMutableData *zip = [[RDZipBuilder zipWithEntries:@[ Entry(@"a", @"hello") ]
+                                               comment:nil] mutableCopy];
+    // Local header offset field in the central directory points far beyond the file.
+    NSUInteger central = zip.length - 22 - (46 + 1);
+    ((uint8_t *)zip.mutableBytes)[central + 45] = 0x7F; // high byte of the local header offset
+    RDZipArchive *archive = [RDZipArchive archiveWithData:zip error:NULL];
+    NSError *error = nil;
+    RDAssertTrue([archive dataForEntry:@"a" error:&error] == nil);
+    RDAssertTrue(error != nil);
+}
+
+RDTest(zipRefusesEncryptedEntries) {
+    NSDictionary *entry =
+        @{@"name" : @"a", @"data" : Bytes(@"x"), @"flags" : [NSNumber numberWithInt:1]};
+    RDZipArchive *archive = [RDZipArchive archiveWithData:[RDZipBuilder zipWithEntries:@[ entry ]
+                                                                               comment:nil]
+                                                    error:NULL];
+    NSError *error = nil;
+    RDAssertTrue([archive dataForEntry:@"a" error:&error] == nil);
+    RDAssertEqualInt(RDZipErrorUnsupported, error.code);
+}
+
+RDTest(zipRefusesAnUnknownCompressionMethod) {
+    NSDictionary *entry =
+        @{@"name" : @"a", @"data" : Bytes(@"x"), @"method" : [NSNumber numberWithInt:12]};
+    RDZipArchive *archive = [RDZipArchive archiveWithData:[RDZipBuilder zipWithEntries:@[ entry ]
+                                                                               comment:nil]
+                                                    error:NULL];
+    NSError *error = nil;
+    RDAssertTrue([archive dataForEntry:@"a" error:&error] == nil);
+    RDAssertEqualInt(RDZipErrorUnsupported, error.code);
+}
+
+RDTest(zipRefusesAnEntryThatClaimsAHugeSize) {
+    NSMutableData *zip = [[RDZipBuilder zipWithEntries:@[ Entry(@"a", @"hello") ]
+                                               comment:nil] mutableCopy];
+    NSUInteger central = zip.length - 22 - (46 + 1);
+    ((uint8_t *)zip.mutableBytes)[central + 27] = 0xFF; // high byte of the uncompressed size
+    RDZipArchive *archive = [RDZipArchive archiveWithData:zip error:NULL];
+    NSError *error = nil;
+    RDAssertTrue([archive dataForEntry:@"a" error:&error] == nil);
+    RDAssertEqualInt(RDZipErrorUnsupported, error.code);
+}
+
+RDTest(zipReadsAnArchiveFromAFile) {
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"rd-zip-test.zip"];
+    NSData *zip = [RDZipBuilder zipWithEntries:@[ Entry(@"a", @"from disk") ] comment:nil];
+    RDAssertTrue([zip writeToFile:path atomically:YES]);
+    RDZipArchive *archive = [RDZipArchive archiveAtPath:path error:NULL];
+    RDAssertEqualObjects(Bytes(@"from disk"), [archive dataForEntry:@"a" error:NULL]);
+    [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+    NSError *error = nil;
+    RDAssertTrue([RDZipArchive archiveAtPath:@"/nonexistent/rd-no.zip" error:&error] == nil);
+    RDAssertEqualInt(RDZipErrorIO, error.code);
+}
+
+RDTest(zipRejectsAnEntryWhoseCompressedSizeRunsPastTheEnd) {
+    NSMutableData *zip = [[RDZipBuilder zipWithEntries:@[ Entry(@"a", @"hello") ]
+                                               comment:nil] mutableCopy];
+    NSUInteger central = zip.length - 22 - (46 + 1);
+    ((uint8_t *)zip.mutableBytes)[central + 22] =
+        0x01; // compressed size becomes 65541, far more than the file holds
+    RDZipArchive *archive = [RDZipArchive archiveWithData:zip error:NULL];
+    NSError *error = nil;
+    RDAssertTrue([archive dataForEntry:@"a" error:&error] == nil);
+    RDAssertEqualInt(RDZipErrorTruncated, error.code);
+}
