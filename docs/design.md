@@ -22,8 +22,8 @@ The constraints were proven by the feasibility test (see CLAUDE.md):
 
 ### Import
 - **"Open in…"** from Safari, Mail and other apps, for `.epub` and `.pdf`.
-- **USB file sharing:** files dropped into the app's `Documents/Inbox-USB/` folder are imported on the next launch or return to the foreground.
-- **`push-book.sh`** (Linux): copies files into that folder with `afcclient --documents dev.local.hellopad`. This takes the place of iTunes file sharing.
+- **USB inbox:** files dropped into `/var/mobile/Media/451/Inbox/` are imported on the next launch or return to the foreground, then moved out of the inbox. *Verified in M1:* the sandboxed app can list, read and write `/var/mobile/Media/`. The route that the first draft assumed, `afcclient --documents <bundle id>`, is refused (house_arrest error -12) for a fake-signed app.
+- **`push-book.sh`** (Linux): `afcclient put` into that inbox. This takes the place of iTunes file sharing.
 
 ### EPUB reader
 - Reflowable EPUB 2 and 3 only. No fixed layout, no media, no scripts inside books.
@@ -64,7 +64,7 @@ AppDelegate
  │    ├─ EPUBBook                (unzip + OPF/TOC parse)
  │    ├─ ReaderSettings          (theme, font, mode → CSS)
  │    └─ AnnotationStore         (per-book JSON)
- └─ PDFReaderViewController      (UIScrollView + CATiledLayer pages)
+ └─ PDFReaderViewController      (UIScrollView + whole-page bitmaps)
       └─ AnnotationStore
 ```
 
@@ -76,7 +76,10 @@ Everything is plain UIKit and Objective-C in one Theos app target. There are no 
 3. **Render one spine item (chapter) at a time** in a `UIWebView` loaded from a `file://` URL. The app injects:
    - `reader.css`: theme and font through CSS variables, plus margins.
    - `reader.js`: pagination, position, highlights, margin notes and the bridge to the native app.
-4. **Paged mode:** CSS multi-column layout. Column width equals the viewport width, the web view scrolls horizontally one page at a time under JS control, and there's no free scrolling. At a chapter edge, the next or previous chapter loads.
+4. **Paged mode:** CSS multi-column layout with one column per page, and the web view's own `UIScrollView` does the paging (`pagingEnabled`, horizontal). *Decided in M1:* paging by a CSS transform dropped 9% of frames (worst 267 ms), while native paging dropped none in 836 frames. Edge taps are sent to the app over the bridge, which animates `setContentOffset:`. At a chapter edge, the next or previous chapter loads.
+   - The page count is the position of the **last visible character** divided by the page width. `scrollWidth` is unreliable on iOS 9, and collapsed whitespace has no position (its box sits at the top-left).
+   - Paint the web view and its scroll view in the **paper colour**: tiles the web view hasn't painted yet otherwise show a dark default background as grey bars. Turn off the scroll indicators and the tap highlight, and mark `<html>` clickable so iOS delivers edge taps.
+   - After a relayout, hide the page for about 250 ms while the scroll view catches up, to avoid a flash of a wrong page. The scroll view itself lands on the right page within 50 ms.
 5. **Scroll mode:** normal vertical scrolling within a chapter. Overscrolling at the end loads the next chapter.
 6. **Bridge:** JS calls native by navigating to `reader://…` URLs, which `webView:shouldStartLoadWithRequest:` intercepts. Native calls JS with `stringByEvaluatingJavaScriptFromString:`.
 
@@ -96,7 +99,11 @@ Everything is plain UIKit and Objective-C in one Theos app target. There are no 
 - Selection: iOS's selection overlay does not reflow when the layout changes, so a layout change clears the selection.
 
 ### 3.3 PDF pipeline
-- `CGPDFDocumentRef`, with one `CATiledLayer`-backed view per page. Page views are reused in a `UIScrollView`, so only the visible pages ±1 are kept in memory.
+- `CGPDFDocumentRef`. A vertical `UIScrollView` holds one `UIImageView` per page, and only the visible pages ±1 exist. *Decided in M1:* `CATiledLayer` is rejected: it redraws the whole page once per tile and showed up as boxes arriving one by one.
+- Each page is drawn **once, whole, into a bitmap** on a single serial background queue and kept in an `NSCache` of about 90 MB, with the next page prefetched. Draw the **visible page first**, and drop queued work for pages already scrolled past.
+- **Render scale 1x by default.** Cost is dominated by decoding the page's content, not by pixels: on an image-heavy PDF a page took 0.69 s at 1x and 0.78 s at 2x, and a quarter-size preview took 0.66 s, so progressive previews don't help. Text-only pages are cheap (30 to 60 ms), so 2x is affordable there. Choose the scale per page from its measured cost.
+- **Lifetime rules (found by a crash):** retain each `CGPDFPage` for as long as a render job or view uses it (a page keeps its document alive), tag jobs with a generation number, and ignore results from an earlier document.
+- A jump to a far page shows a blank page until it is drawn: about 1 s on an image-heavy book. Keep the page blank white (not dark) meanwhile.
 - Thumbnails are rendered lazily on a background queue and cached as JPEGs in `Library/Caches/Thumbs/<bookID>/`.
 - **Note pins** = `{page, x, y, text}`, with x and y normalised from 0 to 1 so they survive zoom.
 
@@ -106,29 +113,31 @@ Everything is plain UIKit and Objective-C in one Theos app target. There are no 
 - **Library index:** `Documents/library.json`, holding title, author, format, date added, last read, and progress.
 - **Annotations and position:** `Documents/Annotations/<bookID>.json`, one file per book. It holds the position, highlights, notes, bookmarks and PDF pins. Files are written atomically.
 - **Global settings:** `NSUserDefaults` (theme, font, mode, brightness).
-- **Why JSON and not SQLite:** with fewer than 100 books, small files are fast enough, readable, and easy to copy off over USB as a backup. That makes them the basis for v2's export. Everything under `Documents/` can be reached with `afcclient --documents`.
+- **Why JSON and not SQLite:** with fewer than 100 books, small files are fast enough and readable. They are the basis for v2's export.
+- **Backup over USB:** `afcclient --documents` is refused for this app, so copy the data to the media folder. The app mirrors `Documents/Annotations/` to `/var/mobile/Media/451/Backup/` after each save, and `afcclient get` reads it from there.
 
 ## 4. Performance budget (A5X, 1 GB)
 - **One web view, one chapter at a time.** Very long chapters (over 1 MB of HTML) are an accepted risk, to be measured in a spike.
-- **PDF:** tiled rendering, no page bitmaps held beyond ±1 page, thumbnails at about 150 px wide.
+- **PDF:** whole-page bitmaps in a cache of about 90 MB, thumbnails at about 150 px wide. Measured: peak memory 57 MB on a 466-page, 59 MB image-heavy book, with no memory warnings.
 - **Unzip and SHA-1 off the main thread** during import.
-- **Target:** a page turn under 100 ms, and opening a book under 1.5 s for a typical novel.
+- **Target:** an EPUB page turn under 100 ms (native paging measured at a steady 17 ms frames), and opening a book under 1.5 s. A PDF page turn is instant only when the page is already drawn; an image-heavy page needs about 0.7 s, so prefetch the next page.
 
-## 5. Risks to check before full build (spikes)
-Each spike is a short throwaway test on the device:
+## 5. Spike results (M1, done on the iPad 3, iOS 9.3.6)
+| Spike | Result |
+|---|---|
+| **A. Paged mode** | CSS columns work. Paging by CSS transform is janky (9% slow frames, worst 267 ms); **native UIScrollView paging is smooth** (0 slow of 836). Decided: native paging. |
+| **B. Selection menu** | **Works.** `Highlight` and `Note` appear in the menu beside Copy, Define and Share, and both reach the app. No custom toolbar needed. |
+| **C. Anchoring** | **Works.** Text offsets, highlights and the reading-position rule all pass 18 automated checks, in both paging modes, including 6 font changes and a rotation there and back. The selection overlay does not reflow, so a layout change clears the selection. |
+| **D. Large PDF** | **Whole-page bitmaps beat tiled layers.** Peak memory 57 MB, main thread never stalls. An image-heavy page needs about 0.7 s to draw, so prefetch and a visible-first queue matter. |
+| **Import path** | `afcclient --documents` is refused; the app **can read and write `/var/mobile/Media/`**, so that is the inbox. |
 
-1. **Paged mode in UIWebView:** whether CSS columns plus JS-controlled horizontal paging is smooth on the A5X, and whether text selection works across the paged layout.
-2. **Custom selection menu:** whether Highlight and Note appear beside Define in `UIWebView`'s menu on iOS 9.
-3. **Text-offset anchoring:** whether a highlight survives a font-size change and rotation in both modes.
-4. **Large PDF:** a 300-page, image-heavy PDF, checking for scroll stutter and memory warnings.
-
-If spike 1 fails, the fallback is to paginate in JS by measuring blocks, instead of relying on CSS columns.
+The automated device suite that produced these numbers is in git history (`spikes/`, commit `a8718e4`).
 
 ## 6. Development and testing
 - **Deploy:** `./build-ipa.sh && ideviceinstaller install <App>.ipa`.
 - **Logs:** `idevicesyslog --syslog-relay`.
 - **`reader.js`** is plain ES5, because iOS 9 Safari has partial ES6 at best. It can be tested in a desktop browser against sample chapters.
-- **Native code** is tested by hand on the device, with a short checklist per feature.
+- **Native code** is tested by hand on the device, with a short checklist per feature. The M1 suite showed that an unattended on-device run, with the app doing the native steps and logging JSON, is cheap and reliable: plan on keeping a "Run tests" row for the device checks that host tests can't do (see plan.md).
 - A few sample books (public domain EPUBs and one large PDF) are kept in `samples/`, which is gitignored.
 
 ## 7. Open points (decide during planning)
