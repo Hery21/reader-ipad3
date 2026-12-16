@@ -1,0 +1,34 @@
+// Minimal test harness. XCTest is not available on Linux, and this is all Core needs.
+#import <Foundation/Foundation.h>
+
+void RDTestRegister(const char *name, void (*body)(void));
+void RDTestFail(const char *file, int line, NSString *message);
+
+#define RDTest(name)                                                                               \
+    static void name(void);                                                                        \
+    __attribute__((constructor)) static void name##_register(void) {                               \
+        RDTestRegister(#name, name);                                                               \
+    }                                                                                              \
+    static void name(void)
+
+#define RDAssertTrue(expr)                                                                         \
+    do {                                                                                           \
+        if (!(expr))                                                                               \
+            RDTestFail(__FILE__, __LINE__, @"expected true: " #expr);                              \
+    } while (0)
+
+#define RDAssertEqualInt(expected, actual)                                                         \
+    do {                                                                                           \
+        long long e_ = (expected), a_ = (actual);                                                  \
+        if (e_ != a_)                                                                              \
+            RDTestFail(__FILE__, __LINE__,                                                         \
+                       [NSString stringWithFormat:@"expected %lld, got %lld", e_, a_]);            \
+    } while (0)
+
+#define RDAssertEqualObjects(expected, actual)                                                     \
+    do {                                                                                           \
+        id e_ = (expected), a_ = (actual);                                                         \
+        if (e_ != a_ && ![e_ isEqual:a_])                                                          \
+            RDTestFail(__FILE__, __LINE__,                                                         \
+                       [NSString stringWithFormat:@"expected %@, got %@", e_, a_]);                \
+    } while (0)

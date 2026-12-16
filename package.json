@@ -1,0 +1,7 @@
+{
+  "name": "reader-ipad3-tests",
+  "private": true,
+  "description": "Dev-only tooling: host tests for web/. Nothing here ships in the app.",
+  "scripts": { "test": "node --test \"tests/web/**/*.test.js\"" },
+  "devDependencies": { "jsdom": "^26.0.0" }
+}

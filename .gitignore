@@ -2,3 +2,7 @@
 packages/
 Payload/
 *.ipa
+
+node_modules/
+tests/build/
+samples/
