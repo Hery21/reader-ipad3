@@ -14,7 +14,7 @@
     NSString *html = [NSString
         stringWithFormat:
             @"<body style='background:#f4ecd8;color:#5b4636;font:24px Georgia;padding:40px'>"
-            @"<h1>Reader</h1><p>Built on Linux with Theos for armv7.</p>"
+            @"<h1>451</h1><p>Built on Linux with Theos for armv7.</p>"
             @"<p>Running iOS %@.</p></body>",
             [UIDevice currentDevice].systemVersion];
     [web loadHTMLString:html baseURL:nil];

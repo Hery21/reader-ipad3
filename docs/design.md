@@ -124,5 +124,5 @@ If spike 1 fails, the fallback is to paginate in JS by measuring blocks, instead
 - A few sample books (public domain EPUBs and one large PDF) are kept in `samples/`, which is gitignored.
 
 ## 7. Open points (decide during planning)
-- The app name and bundle ID. Placeholder: `Reader`, `dev.local.reader`.
+- ~~The app name~~: decided, **451** (display name). The executable and bundle ID stay `Reader` / `dev.local.reader`.
 - The exact colour values of the 6 themes and 5 highlight colours.
