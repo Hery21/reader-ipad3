@@ -7,6 +7,7 @@ APPLICATION_NAME = Reader
 Reader_FILES = $(wildcard src/UI/*.m src/Core/*.m)
 Reader_FRAMEWORKS = UIKit
 Reader_LIBRARIES = z
+Reader_RESOURCE_DIRS = Resources web
 Reader_CFLAGS = -fobjc-arc -Isrc/Core -Wall -Werror
 # `make DEVICE_TESTS=1` also builds the Core tests into the app so they can run on the iPad (see docs/plan.md).
 ifneq ($(DEVICE_TESTS),)

@@ -1,0 +1,488 @@
+#import "RDReaderViewController.h"
+#import "RDAnnotationStore.h"
+#import "RDChapterHTML.h"
+#import "RDContentsViewController.h"
+#import "RDEPUBPackage.h"
+#import "RDLocation.h"
+#import "RDReaderSettings.h"
+#import "RDZipArchive.h"
+
+static NSString *const kSettingsKey = @"RDReaderSettings";
+
+static UIColor *ColorFromHex(NSString *hex) {
+    unsigned value = 0;
+    [[NSScanner scannerWithString:[hex substringFromIndex:1]] scanHexInt:&value];
+    return [UIColor colorWithRed:((value >> 16) & 0xFF) / 255.0
+                           green:((value >> 8) & 0xFF) / 255.0
+                            blue:(value & 0xFF) / 255.0
+                           alpha:1];
+}
+
+static NSString *JSONString(id object) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:object options:0 error:NULL];
+    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+}
+
+/// A string as a JavaScript string literal.
+static NSString *JSLiteral(NSString *string) {
+    NSString *array = JSONString(@[ string ]);
+    return [array substringWithRange:NSMakeRange(1, array.length - 2)];
+}
+
+@interface RDReaderViewController ()
+@property (nonatomic, strong) RDLibrary *library;
+@property (nonatomic, strong) RDBook *book;
+@property (nonatomic, strong) RDBookCache *cache;
+@property (nonatomic, strong) RDEPUBPackage *package;
+@property (nonatomic, copy) NSString *bookDirectory;
+@property (nonatomic, strong) RDAnnotationStore *store;
+@property (nonatomic, strong) RDReaderSettings *settings;
+@property (nonatomic, strong) RDBookProgress *bookProgress;
+@property (nonatomic, strong) UIWebView *webView;
+@property (nonatomic, strong) UILabel *progressLabel;
+@property (nonatomic) NSUInteger chapterIndex;
+@property (nonatomic) NSUInteger currentOffset;
+@property (nonatomic) NSInteger screens;
+@property (nonatomic) NSInteger generation;
+@property (nonatomic, copy)
+    NSDictionary *pendingStart; // offset / atEnd / fragment for the chapter being loaded
+@property (nonatomic, copy) NSString *pendingFragment;
+@property (nonatomic, strong) NSTimer *saveTimer;
+@property (nonatomic) BOOL opened;
+@property (nonatomic) CGFloat originalBrightness;
+@end
+
+@implementation RDReaderViewController
+
+- (instancetype)initWithLibrary:(RDLibrary *)library
+                           book:(RDBook *)book
+                          cache:(RDBookCache *)cache {
+    if ((self = [super init])) {
+        _library = library;
+        _book = book;
+        _cache = cache;
+        self.title = book.title;
+        self.automaticallyAdjustsScrollViewInsets = NO;
+    }
+    return self;
+}
+
+- (BOOL)prefersStatusBarHidden {
+    return YES;
+}
+
+// ---- opening the book ----
+
+- (BOOL)openBookReportingTo:(NSString **)problem {
+    NSString *file = [self.library filePathForBook:self.book];
+    NSError *error = nil;
+    RDZipArchive *archive = [RDZipArchive archiveAtPath:file error:&error];
+    self.package = archive ? [RDEPUBPackage packageWithArchive:archive error:&error] : nil;
+    self.bookDirectory = self.package ? [self.cache directoryForEPUBAtPath:file
+                                                                identifier:self.book.identifier
+                                                                     error:&error]
+                                      : nil;
+    if (!self.bookDirectory) {
+        *problem = [NSString
+            stringWithFormat:@"This book could not be opened.\n\n%@",
+                             error.localizedDescription ?: @"The file is missing or damaged."];
+        return NO;
+    }
+    NSMutableArray *lengths = [NSMutableArray array];
+    for (RDEPUBItem *item in self.package.spine) {
+        NSData *data = [NSData
+            dataWithContentsOfFile:[self.bookDirectory stringByAppendingPathComponent:item.path]];
+        [lengths
+            addObject:[NSNumber numberWithUnsignedInteger:
+                                    [RDChapterHTML textLengthOfChapterData:data ?: [NSData data]]]];
+    }
+    self.bookProgress = [[RDBookProgress alloc] initWithChapterLengths:lengths];
+    self.store = [RDAnnotationStore storeAtPath:[self.library annotationsPathForBook:self.book]
+                                          error:&error];
+    if (!self.store) {
+        *problem =
+            [NSString stringWithFormat:
+                          @"Your notes for this book cannot be opened (they may come from a newer "
+                          @"version of the app), so it is not opened to avoid damaging them.\n\n%@",
+                          error.localizedDescription];
+        return NO;
+    }
+    return YES;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.settings = [RDReaderSettings settingsFromDictionary:[[NSUserDefaults standardUserDefaults]
+                                                                 dictionaryForKey:kSettingsKey]];
+    self.originalBrightness = [UIScreen mainScreen].brightness;
+
+    self.webView = [[UIWebView alloc] initWithFrame:self.view.bounds];
+    self.webView.delegate = self;
+    self.webView.scalesPageToFit = NO;
+    self.webView.opaque = YES;
+    self.webView.alpha = 0;
+    [self.view addSubview:self.webView];
+
+    self.progressLabel = [UILabel new];
+    self.progressLabel.font = [UIFont systemFontOfSize:12];
+    self.progressLabel.textAlignment = NSTextAlignmentCenter;
+    self.progressLabel.userInteractionEnabled = NO;
+    [self.view addSubview:self.progressLabel];
+
+    self.navigationItem.rightBarButtonItems =
+        @[ [[UIBarButtonItem alloc] initWithTitle:@"Contents"
+                                            style:UIBarButtonItemStylePlain
+                                           target:self
+                                           action:@selector(showContents)] ];
+    [self applyThemeToChrome];
+
+    NSString *problem = nil;
+    if (![self openBookReportingTo:&problem]) {
+        [self showProblem:problem];
+        return;
+    }
+    RDLocation *saved = self.store.position;
+    NSUInteger index = saved && saved.spineIndex < self.package.spine.count ? saved.spineIndex : 0;
+    NSUInteger offset = saved && saved.spineIndex == index ? saved.offset : 0;
+    self.opened = YES;
+    [self loadChapter:index offset:offset atEnd:NO fragment:nil];
+
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self
+               selector:@selector(saveNow)
+                   name:UIApplicationWillResignActiveNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(saveNow)
+                   name:UIApplicationDidEnterBackgroundNotification
+                 object:nil];
+}
+
+- (void)showProblem:(NSString *)problem {
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"Cannot open this book"
+                                            message:problem
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+                                                [self.navigationController
+                                                    popViewControllerAnimated:YES];
+                                            }]];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self presentViewController:alert animated:YES completion:nil];
+    });
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.navigationController setNavigationBarHidden:YES animated:animated];
+    if (self.settings.brightness >= 0)
+        [UIScreen mainScreen].brightness = self.settings.brightness;
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self saveNow];
+    [UIScreen mainScreen].brightness = self.originalBrightness;
+}
+
+- (void)dealloc {
+    [self.saveTimer invalidate];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    self.webView.delegate = nil;
+}
+
+// ---- appearance ----
+
+- (void)applyThemeToChrome {
+    RDReaderTheme *theme = self.settings.theme;
+    UIColor *background = ColorFromHex(theme.background), *text = ColorFromHex(theme.text);
+    self.view.backgroundColor = background;
+    self.webView.backgroundColor = background;
+    self.webView.scrollView.backgroundColor = background;
+    self.progressLabel.textColor = [text colorWithAlphaComponent:0.6];
+    self.progressLabel.backgroundColor = [UIColor clearColor];
+}
+
+- (void)configureScrolling {
+    UIScrollView *scroll = self.webView.scrollView;
+    BOOL paged = self.settings.paged;
+    scroll.pagingEnabled = paged;
+    scroll.bounces = !paged;
+    scroll.alwaysBounceHorizontal = NO;
+    scroll.directionalLockEnabled = YES;
+    scroll.showsHorizontalScrollIndicator = NO;
+    scroll.showsVerticalScrollIndicator = !paged;
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    self.webView.frame = self.view.bounds;
+    self.progressLabel.frame =
+        CGRectMake(0, self.view.bounds.size.height - 20, self.view.bounds.size.width, 16);
+}
+
+- (void)viewWillTransitionToSize:(CGSize)size
+       withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    if (!self.opened)
+        return;
+    self.webView.alpha = 0; // no half-laid-out page while turning
+    [coordinator
+        animateAlongsideTransition:nil
+                        completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+                            [self relayout];
+                        }];
+}
+
+// ---- talking to the page ----
+
+- (NSString *)js:(NSString *)code {
+    return [self.webView stringByEvaluatingJavaScriptFromString:code];
+}
+
+- (NSDictionary *)pageConfigWithOffset:(NSUInteger)offset atEnd:(BOOL)atEnd {
+    return @{
+        @"paged" : [NSNumber numberWithBool:self.settings.paged],
+        @"margin" : [NSNumber numberWithDouble:self.settings.margin],
+        @"offset" : [NSNumber numberWithUnsignedInteger:offset],
+        @"atEnd" : [NSNumber numberWithBool:atEnd],
+        @"gen" : [NSNumber numberWithInteger:self.generation],
+    };
+}
+
+- (void)loadChapter:(NSUInteger)index
+             offset:(NSUInteger)offset
+              atEnd:(BOOL)atEnd
+           fragment:(NSString *)fragment {
+    RDEPUBItem *item = self.package.spine[index];
+    NSData *data = [NSData
+        dataWithContentsOfFile:[self.bookDirectory stringByAppendingPathComponent:item.path]];
+    NSMutableArray *scripts = [NSMutableArray array];
+    for (NSString *name in @[ @"anchor", @"layout", @"position", @"reader" ]) {
+        [scripts
+            addObject:[[NSBundle mainBundle] URLForResource:name withExtension:@"js"].absoluteString
+                          ?: @""];
+    }
+    self.chapterIndex = index;
+    self.currentOffset = offset;
+    self.generation++;
+    self.pendingStart = @{
+        @"offset" : [NSNumber numberWithUnsignedInteger:offset],
+        @"atEnd" : [NSNumber numberWithBool:atEnd]
+    };
+    self.pendingFragment = fragment;
+    self.webView.alpha = 0;
+    [self configureScrolling];
+    NSString *html = [RDChapterHTML htmlFromChapterData:data ?: [NSData data]
+                                                    css:self.settings.css
+                                            scriptNames:scripts];
+    NSString *folder = [[self.bookDirectory stringByAppendingPathComponent:item.path]
+        stringByDeletingLastPathComponent];
+    [self.webView loadHTMLString:html baseURL:[NSURL fileURLWithPath:folder isDirectory:YES]];
+}
+
+- (void)webViewDidFinishLoad:(UIWebView *)webView {
+    if (!self.pendingStart)
+        return;
+    NSDictionary *start = self.pendingStart;
+    self.pendingStart = nil;
+    NSDictionary *config = [self pageConfigWithOffset:[start[@"offset"] unsignedIntegerValue]
+                                                atEnd:[start[@"atEnd"] boolValue]];
+    [self js:[NSString stringWithFormat:@"Reader.start(%@)", JSONString(config)]];
+}
+
+/// Same chapter, new settings or a new shape of screen: the page keeps its text position.
+- (void)relayout {
+    if (!self.opened || self.pendingStart)
+        return;
+    [self configureScrolling];
+    [self js:[NSString stringWithFormat:@"Reader.relayout(%@)",
+                                        JSONString([self pageConfigWithOffset:self.currentOffset
+                                                                        atEnd:NO])]];
+}
+
+- (BOOL)webView:(UIWebView *)webView
+    shouldStartLoadWithRequest:(NSURLRequest *)request
+                navigationType:(UIWebViewNavigationType)navigationType {
+    NSURL *url = request.URL;
+    if ([url.scheme isEqualToString:@"reader"]) {
+        NSString *json = [url.query stringByRemovingPercentEncoding];
+        NSDictionary *info =
+            json ? [NSJSONSerialization
+                       JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding]
+                                  options:0
+                                    error:NULL]
+                 : nil;
+        if ([info isKindOfClass:[NSDictionary class]] &&
+            [info[@"gen"] integerValue] == self.generation)
+            [self handleMessage:url.host info:info];
+        return NO;
+    }
+    if (navigationType == UIWebViewNavigationTypeLinkClicked) {
+        [self followLink:url];
+        return NO;
+    }
+    return YES;
+}
+
+- (void)handleMessage:(NSString *)kind info:(NSDictionary *)info {
+    if ([kind isEqualToString:@"ready"]) {
+        self.screens = [info[@"screens"] integerValue];
+        self.currentOffset = [info[@"offset"] unsignedIntegerValue];
+        if (self.pendingFragment) {
+            [self js:[NSString stringWithFormat:@"Reader.goToFragment(%@)",
+                                                JSLiteral(self.pendingFragment)]];
+            self.pendingFragment = nil;
+        }
+        [self updateProgressLabel];
+        [UIView animateWithDuration:0.12
+                         animations:^{
+                             self.webView.alpha = 1;
+                         }];
+    } else if ([kind isEqualToString:@"moved"]) {
+        self.currentOffset = [info[@"offset"] unsignedIntegerValue];
+        self.screens = [info[@"screens"] integerValue];
+        [self updateProgressLabel];
+        [self scheduleSave];
+    } else if ([kind isEqualToString:@"advance"]) {
+        [self advance:[info[@"direction"] isEqualToString:@"next"] ? 1 : -1];
+    } else if ([kind isEqualToString:@"tap"]) {
+        NSString *zone = info[@"zone"];
+        if ([zone isEqualToString:@"next"])
+            [self turnBy:1];
+        else if ([zone isEqualToString:@"previous"])
+            [self turnBy:-1];
+        else
+            [self toggleChrome];
+    }
+}
+
+// ---- moving around ----
+
+/// Go to the next (+1) or previous (-1) chapter, or stay put at either end of the book.
+- (void)advance:(NSInteger)direction {
+    NSInteger target = (NSInteger)self.chapterIndex + direction;
+    if (target < 0 || target >= (NSInteger)self.package.spine.count) {
+        [self relayout]; // back onto the real first/last page
+        return;
+    }
+    [self loadChapter:(NSUInteger)target offset:0 atEnd:direction < 0 fragment:nil];
+}
+
+- (void)turnBy:(NSInteger)direction {
+    UIScrollView *scroll = self.webView.scrollView;
+    if (self.settings.paged) {
+        CGFloat width = scroll.bounds.size.width;
+        NSInteger screen = lround(scroll.contentOffset.x / width);
+        NSInteger target = MAX(0, MIN(self.screens - 1, screen + direction));
+        [scroll setContentOffset:CGPointMake(target * width, 0) animated:YES];
+        return;
+    }
+    CGFloat page = scroll.bounds.size.height - 60;
+    CGFloat maxY = MAX(0, scroll.contentSize.height - scroll.bounds.size.height);
+    CGFloat y = scroll.contentOffset.y + direction * page;
+    if (direction > 0 && scroll.contentOffset.y >= maxY - 2)
+        [self advance:1];
+    else if (direction < 0 && scroll.contentOffset.y <= 2)
+        [self advance:-1];
+    else
+        [scroll setContentOffset:CGPointMake(0, MAX(0, MIN(maxY, y))) animated:YES];
+}
+
+- (void)toggleChrome {
+    BOOL hidden = self.navigationController.navigationBarHidden;
+    [self.navigationController setNavigationBarHidden:!hidden animated:YES];
+}
+
+- (void)followLink:(NSURL *)url {
+    if (!url.isFileURL)
+        return; // links to the web are ignored: this is an offline reader
+    NSString *path = url.path;
+    if (![path hasPrefix:self.bookDirectory])
+        return;
+    NSString *relative = [[path substringFromIndex:self.bookDirectory.length]
+        stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]];
+    for (NSUInteger i = 0; i < self.package.spine.count; i++) {
+        if (![[self.package.spine[i] path] isEqualToString:relative])
+            continue;
+        if (i == self.chapterIndex) {
+            if (url.fragment.length)
+                [self js:[NSString
+                             stringWithFormat:@"Reader.goToFragment(%@)", JSLiteral(url.fragment)]];
+        } else {
+            [self loadChapter:i offset:0 atEnd:NO fragment:url.fragment];
+        }
+        return;
+    }
+}
+
+- (void)showContents {
+    __weak RDReaderViewController *weakSelf = self;
+    RDContentsViewController *contents = [[RDContentsViewController alloc]
+          initWithEntries:self.package.toc
+        currentSpineIndex:self.chapterIndex
+                 onSelect:^(RDEPUBTOCEntry *entry) {
+                     [weakSelf loadChapter:entry.spineIndex
+                                    offset:0
+                                     atEnd:NO
+                                  fragment:entry.fragment];
+                     [weakSelf.navigationController setNavigationBarHidden:YES animated:YES];
+                 }];
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:contents];
+    navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    [self presentViewController:navigation animated:YES completion:nil];
+}
+
+// ---- progress and saving ----
+
+- (RDLocation *)currentLocation {
+    return [RDLocation locationWithSpineIndex:self.chapterIndex offset:self.currentOffset];
+}
+
+- (double)bookFraction {
+    return [self.bookProgress fractionAtLocation:[self currentLocation]];
+}
+
+- (void)updateProgressLabel {
+    NSString *chapter = nil;
+    for (RDEPUBTOCEntry *entry in self.package.toc) {
+        if (entry.spineIndex == self.chapterIndex ||
+            (entry.spineIndex != NSNotFound && entry.spineIndex <= self.chapterIndex))
+            chapter = entry.title;
+        if (entry.spineIndex > self.chapterIndex && entry.spineIndex != NSNotFound)
+            break;
+    }
+    self.progressLabel.text = [NSString
+        stringWithFormat:@"%.0f%%%@", [self bookFraction] * 100,
+                         chapter.length ? [@"   ·   " stringByAppendingString:chapter] : @""];
+}
+
+- (void)scheduleSave {
+    [self.saveTimer invalidate];
+    self.saveTimer = [NSTimer scheduledTimerWithTimeInterval:2
+                                                      target:self
+                                                    selector:@selector(saveNow)
+                                                    userInfo:nil
+                                                     repeats:NO];
+}
+
+- (void)saveNow {
+    [self.saveTimer invalidate];
+    self.saveTimer = nil;
+    if (!self.opened)
+        return;
+    [self.store setPosition:[self currentLocation]];
+    NSError *error = nil;
+    if (![self.store save:&error])
+        NSLog(@"RD could not save the reading position: %@", error);
+    [self.library recordReadingOfBook:self.book
+                             progress:[self bookFraction]
+                                   at:[[NSDate date] timeIntervalSince1970]];
+    if (![self.library save:&error])
+        NSLog(@"RD could not save the library: %@", error);
+}
+
+@end
