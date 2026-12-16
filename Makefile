@@ -15,7 +15,10 @@ include $(THEOS_MAKE_PATH)/application.mk
 FORMAT_FILES = $(wildcard src/*/*.m src/*/*.h tests/core/*.m tests/core/*.h)
 CLANG_FORMAT = $(THEOS)/toolchain/linux/iphone/bin/clang-format
 
-.PHONY: test test-core test-web format format-check
+.PHONY: check test test-core test-web format format-check
+# Everything that must be green before a commit: formatting, both test suites, and the device build.
+check: format-check test
+	@$(MAKE) --no-print-directory all
 test: test-core test-web
 test-core:
 	@$(MAKE) --no-print-directory -C tests test-core

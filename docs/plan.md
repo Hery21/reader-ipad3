@@ -55,7 +55,7 @@ tests/fixtures/        tiny hand-made EPUB/XHTML inputs
 docs/                  design, plan, device checklist
 samples/               real books and PDFs, gitignored
 ```
-`make test` runs both suites. Nothing is merged to main with a red test.
+`make test` runs both suites. `make check` runs formatting, both suites and the device build; run it before every commit. Nothing is merged to main with a red test.
 
 ## 2. Milestones
 
