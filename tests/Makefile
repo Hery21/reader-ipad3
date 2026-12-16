@@ -18,15 +18,17 @@ OBJS := $(patsubst %.m,$(BUILD)/%.o,$(subst ../,,$(CORE_SRC)) $(TEST_SRC))
 
 $(BUILD)/%.o: %.m $(wildcard core/*.h ../src/Core/*.h)
 	@mkdir -p $(dir $@)
-	$(CLANG) $(CFLAGS) -c $< -o $@
+	@echo CC $<
+	@$(CLANG) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/src/Core/%.o: ../src/Core/%.m $(wildcard core/*.h ../src/Core/*.h)
 	@mkdir -p $(dir $@)
-	$(CLANG) $(CFLAGS) -c $< -o $@
+	@echo CC $<
+	@$(CLANG) $(CFLAGS) -c $< -o $@
 
 # Always relink: deleting a test file must drop it from the binary.
 $(BUILD)/core-tests: $(OBJS) FORCE
-	gcc $(OBJS) -o $@ $(LIBS)
+	@gcc $(OBJS) -o $@ $(LIBS)
 
 .PHONY: test-core clean FORCE
 FORCE:
