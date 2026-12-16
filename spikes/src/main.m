@@ -134,6 +134,18 @@
     [self.web.scrollView setContentOffset:CGPointMake(self.turnIndex * self.web.bounds.size.width, 0) animated:YES];
 }
 
+- (void)pagedTapped {
+    self.web.scrollView.scrollEnabled = NO;
+    self.web.scrollView.pagingEnabled = NO;
+    [self js:@"Spike.setMode('paged')"];
+}
+
+- (void)nativeTapped {
+    self.web.scrollView.scrollEnabled = YES;
+    self.web.scrollView.pagingEnabled = YES;
+    [self js:@"Spike.setMode('native')"];
+}
+
 - (void)smallerTapped { [self js:@"Spike.setFont(-2)"]; }
 - (void)largerTapped { [self js:@"Spike.setFont(2)"]; }
 - (void)turnsTapped { [self js:@"Spike.turnTest()"]; }
