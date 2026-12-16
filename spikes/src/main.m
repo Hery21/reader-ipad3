@@ -24,6 +24,10 @@
 @property(nonatomic, strong) UIToolbar *bar;
 @property(nonatomic, strong) SpikeWebView *web;
 @property(nonatomic, strong) UILabel *status;
+@property(nonatomic, strong) NSMutableArray *stamps;
+@property(nonatomic, strong) CADisplayLink *link;
+@property(nonatomic, strong) NSTimer *turnTimer;
+@property(nonatomic) NSInteger turnIndex, turnCount;
 @end
 
 @implementation SpikeController
@@ -32,8 +36,8 @@
     self.view.backgroundColor = [UIColor whiteColor];
     self.bar = [UIToolbar new];
     UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
-    NSArray *titles = @[ @"Scroll", @"Paged", @"A-", @"A+", @"Turn test" ];
-    NSArray *actions = @[ @"scroll", @"paged", @"smaller", @"larger", @"turns" ];
+    NSArray *titles = @[ @"Scroll", @"CSS paged", @"Native paged", @"A-", @"A+", @"Turn test" ];
+    NSArray *actions = @[ @"scroll", @"paged", @"native", @"smaller", @"larger", @"turns" ];
     NSMutableArray *items = [NSMutableArray array];
     for (NSUInteger i = 0; i < titles.count; i++) {
         UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithTitle:titles[i] style:UIBarButtonItemStylePlain target:self action:NSSelectorFromString([actions[i] stringByAppendingString:@"Tapped"])];
@@ -92,14 +96,56 @@
 - (NSString *)js:(NSString *)code { return [self.web stringByEvaluatingJavaScriptFromString:code]; }
 - (void)say:(NSString *)text { NSLog(@"SPIKE %@", text); self.status.text = text; }
 
-- (void)scrollTapped { self.web.scrollView.scrollEnabled = YES; [self js:@"Spike.setMode('scroll')"]; }
-- (void)pagedTapped { self.web.scrollView.scrollEnabled = NO; [self js:@"Spike.setMode('paged')"]; }
+- (void)scrollTapped {
+    self.web.scrollView.scrollEnabled = YES;
+    self.web.scrollView.pagingEnabled = NO;
+    [self js:@"Spike.setMode('scroll')"];
+}
+
+// Native paging: step the UIScrollView page by page and record main-thread frame gaps meanwhile.
+- (void)runNativeTurns:(NSInteger)pages {
+    self.turnCount = MIN(30, pages - 1);
+    self.turnIndex = 0;
+    self.stamps = [NSMutableArray array];
+    [self.web.scrollView setContentOffset:CGPointZero animated:NO];
+    self.link = [CADisplayLink displayLinkWithTarget:self selector:@selector(frameTick:)];
+    [self.link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    self.turnTimer = [NSTimer scheduledTimerWithTimeInterval:0.45 target:self selector:@selector(nativeStep) userInfo:nil repeats:YES];
+}
+
+- (void)frameTick:(CADisplayLink *)link { [self.stamps addObject:@(link.timestamp * 1000)]; }
+
+- (void)nativeStep {
+    if (self.turnIndex >= self.turnCount) {
+        [self.turnTimer invalidate];
+        [self.link invalidate];
+        NSMutableArray *gaps = [NSMutableArray array];
+        for (NSUInteger i = 1; i < self.stamps.count; i++) {
+            [gaps addObject:@([self.stamps[i] doubleValue] - [self.stamps[i - 1] doubleValue])];
+        }
+        [gaps sortUsingSelector:@selector(compare:)];
+        NSUInteger over = 0;
+        for (NSNumber *g in gaps) if (g.doubleValue > 34) over++;
+        [self say:[NSString stringWithFormat:@"{\"test\":\"A native turns\",\"turns\":%ld,\"frames\":%lu,\"medianMs\":%.0f,\"p95Ms\":%.0f,\"maxMs\":%.0f,\"over34ms\":%lu}",
+            (long)self.turnIndex, (unsigned long)gaps.count, [gaps[gaps.count / 2] doubleValue], [gaps[(NSUInteger)(gaps.count * 0.95)] doubleValue], [gaps.lastObject doubleValue], (unsigned long)over]];
+        return;
+    }
+    self.turnIndex++;
+    [self.web.scrollView setContentOffset:CGPointMake(self.turnIndex * self.web.bounds.size.width, 0) animated:YES];
+}
+
 - (void)smallerTapped { [self js:@"Spike.setFont(-2)"]; }
 - (void)largerTapped { [self js:@"Spike.setFont(2)"]; }
 - (void)turnsTapped { [self js:@"Spike.turnTest()"]; }
 
 - (BOOL)webView:(UIWebView *)w shouldStartLoadWithRequest:(NSURLRequest *)r navigationType:(UIWebViewNavigationType)t {
     if ([r.URL.scheme isEqualToString:@"spike"]) {
+        if ([r.URL.host isEqualToString:@"nativeTurns"]) {
+            NSString *json = [r.URL.query stringByRemovingPercentEncoding];
+            NSDictionary *d = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+            [self runNativeTurns:[d[@"pages"] integerValue]];
+            return NO;
+        }
         [self say:[r.URL.query stringByRemovingPercentEncoding] ?: @""];
         return NO;
     }

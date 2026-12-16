@@ -15,23 +15,29 @@
     root.style.fontSize = fontPx + 'px';
     root.style.lineHeight = '1.5';
     root.style.fontFamily = 'Georgia';
-    if (mode === 'paged') {
-      document.documentElement.style.overflow = 'hidden';
-      s.margin = PAD + 'px'; s.width = (W - 2 * PAD) + 'px'; s.height = (H - 2 * PAD) + 'px';
-      s.webkitColumnWidth = (W - 2 * PAD) + 'px'; s.webkitColumnGap = (2 * PAD) + 'px';
-      s.webkitColumnFill = 'auto';
-      pages = Math.max(1, Math.ceil(root.scrollWidth / W));
-    } else {
+    s.webkitTransition = 'none'; s.webkitTransform = ''; page = 0;
+    if (mode === 'scroll') {
       document.documentElement.style.overflow = '';
       s.margin = PAD + 'px'; s.width = ''; s.height = 'auto';
       s.webkitColumnWidth = 'auto'; s.webkitColumnGap = 'normal';
-      s.webkitTransform = ''; pages = 1;
+      pages = 1;
+    } else {
+      // 'paged' moves the page with a CSS transform; 'native' lets the UIScrollView page it.
+      document.documentElement.style.overflow = mode === 'paged' ? 'hidden' : '';
+      s.margin = PAD + 'px'; s.width = (W - 2 * PAD) + 'px'; s.height = (H - 2 * PAD) + 'px';
+      s.webkitColumnWidth = (W - 2 * PAD) + 'px'; s.webkitColumnGap = (2 * PAD) + 'px';
+      s.webkitColumnFill = 'auto';
+      // scrollWidth was unreliable on iOS 9; the last character's position is not.
+      var len = root.textContent.length, last = Anchor.rangeFor(root, len - 1, len);
+      pages = Math.floor((last.getBoundingClientRect().left + window.pageXOffset) / W) + 1;
     }
+    window.scrollTo(0, 0);
     return performance.now() - t0;
   }
 
   function showPage(p, animate) {
     page = Math.max(0, Math.min(pages - 1, p));
+    if (mode === 'native') { window.scrollTo(page * pageWidth(), 0); return; }
     root.style.webkitTransition = animate ? '-webkit-transform 0.25s ease-out' : 'none';
     root.style.webkitTransform = 'translate3d(' + (-page * pageWidth()) + 'px,0,0)';
   }
@@ -45,8 +51,9 @@
     var r = Anchor.rangeFor(root, off, off + 1);
     if (!r) return;
     var rect = r.getBoundingClientRect();
-    if (mode === 'paged') showPage(Math.floor((rect.left + page * pageWidth()) / pageWidth()), false);
-    else window.scrollTo(0, rect.top + window.pageYOffset - PAD);
+    if (mode === 'scroll') { window.scrollTo(0, rect.top + window.pageYOffset - PAD); return; }
+    var absolute = rect.left + window.pageXOffset + (mode === 'paged' ? page * pageWidth() : 0);
+    showPage(Math.floor(absolute / pageWidth()), false);
   }
 
   // Wraps every text-node piece of [start, end) in <span class="hl">.
@@ -79,17 +86,16 @@
       var r = Anchor.rangeFor(root, h.start, h.end);
       if (r && r.toString() === h.quote) ok++; else bad.push(h.quote.slice(0, 20));
     });
-    return { ok: ok, total: highlights.length, bad: bad };
+    return { ok: ok, total: highlights.length, bad: bad, spans: root.querySelectorAll('span.hl').length };
   }
 
   function relayout(label) {
     var before = firstVisibleOffset(), ms = layout();
     unwrapAll(); highlights.forEach(function (h) { wrap(h.start, h.end); });
-    if (mode === 'paged') showPage(0, false);
     goToOffset(before);
     var after = firstVisibleOffset(), v = verify();
     post('result', { test: 'C ' + label, layoutMs: Math.round(ms), pages: pages,
-      posBefore: before, posAfter: after, drift: Math.abs(after - before), highlights: v.ok + '/' + v.total, bad: v.bad });
+      posBefore: before, posAfter: after, drift: Math.abs(after - before), highlights: v.ok + '/' + v.total, spans: v.spans, bad: v.bad });
   }
 
   window.Spike = {
@@ -97,7 +103,8 @@
     setFont: function (delta) { fontPx = Math.max(12, Math.min(40, fontPx + delta)); relayout('font ' + fontPx); },
     rotated: function () { relayout('rotate ' + window.innerWidth + 'x' + window.innerHeight); },
     turnTest: function () {
-      if (mode !== 'paged' || busy) return post('result', { test: 'A', error: 'switch to paged first' });
+      if (mode === 'native') return post('nativeTurns', { pages: pages });
+      if (mode !== 'paged' || busy) return post('result', { test: 'A', error: 'switch to a paged mode first' });
       busy = true; showPage(0, false);
       var stamps = [], running = true, turns = Math.min(30, pages - 1), done = 0;
       (function tick(ts) { if (!running) return; stamps.push(ts); requestAnimationFrame(tick); })(performance.now());
@@ -129,8 +136,9 @@
   };
 
   document.addEventListener('click', function (e) {
-    if (mode !== 'paged' || !window.getSelection().isCollapsed) return;
+    if (mode === 'scroll' || !window.getSelection().isCollapsed) return;
     var x = e.clientX / pageWidth();
+    if (mode === 'native') page = Math.round(window.pageXOffset / pageWidth());
     if (x > 0.66) showPage(page + 1, true); else if (x < 0.33) showPage(page - 1, true);
   });
   layout();
