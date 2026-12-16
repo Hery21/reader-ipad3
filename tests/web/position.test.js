@@ -38,3 +38,21 @@ test('turning a page after a relayout updates the anchor again', () => {
   assert.equal(pos.moved(6, 5200), true);
   assert.equal(pos.anchor(), 5200);
 });
+
+test('restoring a saved position sets the anchor and the page we placed it on', () => {
+  const pos = Position.create();
+  pos.restore(500, 3);
+  assert.equal(pos.anchor(), 500);
+  assert.equal(pos.moved(3, 480), false); // an echo of our own placement: the anchor stays at the saved text
+  assert.equal(pos.anchor(), 500);
+  assert.equal(pos.moved(4, 620), true); // the reader turned a page
+  assert.equal(pos.anchor(), 620);
+});
+
+test('restoring replaces an earlier position completely', () => {
+  const pos = Position.create();
+  pos.moved(7, 9000);
+  pos.restore(10, 0);
+  assert.equal(pos.anchor(), 10);
+  assert.equal(pos.moved(0, 0), false);
+});

@@ -17,6 +17,12 @@
       // The view was placed on `page` by us (after a relayout, or on open).
       placed: function (page) { placedPage = page; },
 
+      // Start (or start again) at a known position: the saved anchor, shown on `page`.
+      restore: function (savedAnchor, page) {
+        anchor = savedAnchor;
+        placedPage = page;
+      },
+
       // A scroll or page event reported `page`, whose first visible character is
       // `firstVisibleOffset`. Only a change of page is the reader moving; later events
       // for the page we placed are echoes of our own placement. Returns true if it moved.
