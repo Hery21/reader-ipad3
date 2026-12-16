@@ -64,6 +64,31 @@ NSString *RDEPUBFragmentOfHref(NSString *href) {
     return fragment.length ? fragment : nil;
 }
 
+@implementation RDEPUBItem
+
+@synthesize identifier = _identifier;
+@synthesize path = _path;
+@synthesize mediaType = _mediaType;
+@synthesize properties = _properties;
+@synthesize linear = _linear;
+
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                              path:(NSString *)path
+                         mediaType:(NSString *)mediaType
+                        properties:(NSArray *)properties
+                            linear:(BOOL)linear {
+    if ((self = [super init])) {
+        _identifier = [identifier copy];
+        _path = [path copy];
+        _mediaType = [mediaType copy];
+        _properties = [properties copy];
+        _linear = linear;
+    }
+    return self;
+}
+
+@end
+
 @implementation RDEPUBPackage
 
 @synthesize title = _title;
@@ -71,6 +96,8 @@ NSString *RDEPUBFragmentOfHref(NSString *href) {
 @synthesize language = _language;
 @synthesize identifier = _identifier;
 @synthesize packagePath = _packagePath;
+@synthesize manifest = _manifest;
+@synthesize spine = _spine;
 
 + (RDEPUBPackage *)packageWithArchive:(RDZipArchive *)archive error:(NSError **)error {
     NSError *failure = nil;
@@ -125,7 +152,56 @@ NSString *RDEPUBFragmentOfHref(NSString *href) {
             [authors addObject:name];
     }
     _author = authors.count ? [[authors componentsJoinedByString:@", "] copy] : nil;
+
+    NSMutableArray *manifest = [NSMutableArray array];
+    NSMutableDictionary *byIdentifier = [NSMutableDictionary dictionary];
+    NSMutableDictionary *byPath = [NSMutableDictionary dictionary];
+    for (RDXMLElement *element in [[package firstChildNamed:@"manifest"] childrenNamed:@"item"]) {
+        NSString *identifier = [element attribute:@"id"];
+        NSString *itemPath = RDEPUBResolvePath(_packagePath, [element attribute:@"href"] ?: @"");
+        if (!identifier || !itemPath || ![archive hasEntry:itemPath])
+            continue;
+        NSMutableArray *properties = [NSMutableArray array];
+        for (NSString *property in [[element attribute:@"properties"]
+                 componentsSeparatedByCharactersInSet:[NSCharacterSet
+                                                          whitespaceAndNewlineCharacterSet]]) {
+            if (property.length)
+                [properties addObject:property];
+        }
+        RDEPUBItem *item =
+            [[RDEPUBItem alloc] initWithIdentifier:identifier
+                                              path:itemPath
+                                         mediaType:[element attribute:@"media-type"] ?: @""
+                                        properties:properties
+                                            linear:YES];
+        [manifest addObject:item];
+        [byIdentifier setObject:item forKey:identifier];
+        [byPath setObject:item forKey:itemPath];
+    }
+    NSMutableArray *spine = [NSMutableArray array];
+    for (RDXMLElement *reference in [[package firstChildNamed:@"spine"] childrenNamed:@"itemref"]) {
+        RDEPUBItem *item = [byIdentifier objectForKey:[reference attribute:@"idref"] ?: @""];
+        if (!item)
+            continue;
+        BOOL linear = ![[[reference attribute:@"linear"] lowercaseString] isEqualToString:@"no"];
+        [spine addObject:[[RDEPUBItem alloc] initWithIdentifier:item.identifier
+                                                           path:item.path
+                                                      mediaType:item.mediaType
+                                                     properties:item.properties
+                                                         linear:linear]];
+    }
+    if (!spine.count) {
+        *error = EPUBError(RDEPUBErrorInvalidPackage, @"The book has nothing to read");
+        return NO;
+    }
+    _manifest = [manifest copy];
+    _spine = [spine copy];
+    _itemsByPath = [byPath copy];
     return YES;
+}
+
+- (RDEPUBItem *)itemForPath:(NSString *)path {
+    return [_itemsByPath objectForKey:path];
 }
 
 @end
