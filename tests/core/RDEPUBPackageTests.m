@@ -273,3 +273,203 @@ RDTest(epubFindsManifestItemsByPath) {
     RDAssertEqualObjects(@"image/png", [[package itemForPath:@"OEBPS/images/a.png"] mediaType]);
     RDAssertTrue([package itemForPath:@"OEBPS/nope.png"] == nil);
 }
+
+static NSString *ImageItem(NSString *identifier, NSString *href, NSString *properties) {
+    return [NSString
+        stringWithFormat:@"<item id=\"%@\" href=\"%@\" media-type=\"image/jpeg\"%@/>", identifier,
+                         href,
+                         properties ? [NSString stringWithFormat:@" properties=\"%@\"", properties]
+                                    : @""];
+}
+
+RDTest(epubFindsAnEPUB3CoverByItsProperty) {
+    NSString *manifest =
+        [NSString stringWithFormat:@"%@%@%@", XHTMLItem(@"c1", @"ch1.xhtml"),
+                                   ImageItem(@"i1", @"img/inside.jpg", nil),
+                                   ImageItem(@"cov", @"img/cover.jpg", @"cover-image")];
+    NSString *opf = [RDEPUBFixture opfWithMetadata:@""
+                                          manifest:manifest
+                                             spine:@"<itemref idref=\"c1\"/>"];
+    NSDictionary *files =
+        @{@"OEBPS/ch1.xhtml" : @"x", @"OEBPS/img/inside.jpg" : @"a", @"OEBPS/img/cover.jpg" : @"b"};
+    RDEPUBPackage *package =
+        [RDEPUBPackage packageWithArchive:[RDEPUBFixture archiveWithOPF:opf
+                                                                 atPath:@"OEBPS/content.opf"
+                                                                  files:files]
+                                    error:NULL];
+    RDAssertEqualObjects(@"OEBPS/img/cover.jpg", package.coverPath);
+}
+
+RDTest(epubFindsAnEPUB2CoverByItsMetaElement) {
+    NSString *manifest = [NSString stringWithFormat:@"%@%@%@", XHTMLItem(@"c1", @"ch1.xhtml"),
+                                                    ImageItem(@"i1", @"img/inside.jpg", nil),
+                                                    ImageItem(@"the-cover", @"img/cover.jpg", nil)];
+    NSString *opf = [RDEPUBFixture opfWithMetadata:@"<meta name=\"cover\" content=\"the-cover\"/>"
+                                          manifest:manifest
+                                             spine:@"<itemref idref=\"c1\"/>"];
+    NSDictionary *files = @{@"ch1.xhtml" : @"x", @"img/inside.jpg" : @"a", @"img/cover.jpg" : @"b"};
+    RDEPUBPackage *package = [RDEPUBPackage
+        packageWithArchive:[RDEPUBFixture archiveWithOPF:opf atPath:@"content.opf" files:files]
+                     error:NULL];
+    RDAssertEqualObjects(@"img/cover.jpg", package.coverPath);
+}
+
+RDTest(epubCoverIsNilWhenThereIsNoneOrItIsNotAnImage) {
+    RDEPUBPackage *plain = Package(@"", kOneChapterManifest, kOneChapterSpine);
+    RDAssertTrue(plain.coverPath == nil);
+    // A cover meta that names a chapter, or something that is not in the manifest.
+    RDEPUBPackage *notImage =
+        Package(@"<meta name=\"cover\" content=\"c1\"/>", kOneChapterManifest, kOneChapterSpine);
+    RDAssertTrue(notImage.coverPath == nil);
+    RDEPUBPackage *unknown =
+        Package(@"<meta name=\"cover\" content=\"zzz\"/>", kOneChapterManifest, kOneChapterSpine);
+    RDAssertTrue(unknown.coverPath == nil);
+}
+
+static NSString *NavDocument(NSString *body) {
+    return [NSString
+        stringWithFormat:
+            @"<?xml version=\"1.0\"?><!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\" "
+            @"xmlns:epub=\"http://www.idpf.org/2007/ops\">"
+            @"<head><title>Contents</title></head><body>%@</body></html>",
+            body];
+}
+
+static RDEPUBPackage *PackageWithNav(NSString *navBody) {
+    NSString *manifest =
+        [NSString stringWithFormat:@"%@%@<item id=\"nav\" href=\"nav.xhtml\" "
+                                   @"media-type=\"application/xhtml+xml\" properties=\"nav\"/>",
+                                   XHTMLItem(@"c1", @"ch1.xhtml"), XHTMLItem(@"c2", @"ch2.xhtml")];
+    NSString *opf =
+        [RDEPUBFixture opfWithMetadata:@""
+                              manifest:manifest
+                                 spine:@"<itemref idref=\"c1\"/><itemref idref=\"c2\"/>"];
+    NSDictionary *files = @{
+        @"OEBPS/ch1.xhtml" : @"x",
+        @"OEBPS/ch2.xhtml" : @"y",
+        @"OEBPS/nav.xhtml" : NavDocument(navBody)
+    };
+    return [RDEPUBPackage packageWithArchive:[RDEPUBFixture archiveWithOPF:opf
+                                                                    atPath:@"OEBPS/content.opf"
+                                                                     files:files]
+                                       error:NULL];
+}
+
+RDTest(epubReadsAnEPUB3NavigationDocument) {
+    NSString *body =
+        @"<nav epub:type=\"toc\"><h1>Contents</h1><ol>"
+        @"<li><a href=\"ch1.xhtml\">One</a><ol><li><a href=\"ch1.xhtml#s1\">Section "
+        @"<em>1.1</em></a></li></ol></li>"
+        @"<li><a href=\"ch2.xhtml\">Two</a></li></ol></nav>"
+        @"<nav epub:type=\"landmarks\"><ol><li><a href=\"ch1.xhtml\">Start</a></li></ol></nav>";
+    RDEPUBPackage *package = PackageWithNav(body);
+    RDAssertEqualInt(3, package.toc.count);
+    RDEPUBTOCEntry *one = [package.toc objectAtIndex:0], *section = [package.toc objectAtIndex:1],
+                   *two = [package.toc objectAtIndex:2];
+    RDAssertEqualObjects(@"One", one.title);
+    RDAssertEqualObjects(@"OEBPS/ch1.xhtml", one.path);
+    RDAssertTrue(one.fragment == nil);
+    RDAssertEqualInt(0, one.level);
+    RDAssertEqualInt(0, one.spineIndex);
+    RDAssertEqualObjects(@"Section 1.1", section.title);
+    RDAssertEqualObjects(@"s1", section.fragment);
+    RDAssertEqualInt(1, section.level);
+    RDAssertEqualInt(0, section.spineIndex);
+    RDAssertEqualObjects(@"Two", two.title);
+    RDAssertEqualInt(1, two.spineIndex);
+}
+
+RDTest(epubTOCCollapsesWhitespaceAndKeepsHeadingsWithoutLinks) {
+    NSString *body = @"<nav epub:type=\"toc\"><ol>"
+                     @"<li><span>Part\n   I&nbsp;</span><ol><li><a href=\"ch1.xhtml\">  The\n  "
+                     @"Start </a></li></ol></li></ol></nav>";
+    RDEPUBPackage *package = PackageWithNav(body);
+    RDAssertEqualInt(2, package.toc.count);
+    RDEPUBTOCEntry *part = [package.toc objectAtIndex:0];
+    RDAssertEqualObjects(@"Part I", part.title);
+    RDAssertTrue(part.path == nil);
+    RDAssertEqualInt(NSNotFound, part.spineIndex);
+    RDAssertEqualObjects(@"The Start", [[package.toc objectAtIndex:1] title]);
+    RDAssertEqualInt(1, [[package.toc objectAtIndex:1] level]);
+}
+
+RDTest(epubReadsAnEPUB2NCX) {
+    NSString *ncx =
+        @"<?xml version=\"1.0\"?><ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" "
+        @"version=\"2005-1\"><head/><docTitle><text>B</text></docTitle><navMap>"
+        @"<navPoint id=\"n1\" playOrder=\"1\"><navLabel><text>One</text></navLabel><content "
+        @"src=\"ch1.xhtml\"/>"
+        @"<navPoint id=\"n2\" playOrder=\"2\"><navLabel><text>One-A</text></navLabel><content "
+        @"src=\"ch1.xhtml#a\"/></navPoint></navPoint>"
+        @"<navPoint id=\"n3\" playOrder=\"3\"><navLabel><text>Two</text></navLabel><content "
+        @"src=\"ch2.xhtml\"/></navPoint></navMap></ncx>";
+    NSString *manifest = [NSString
+        stringWithFormat:
+            @"%@%@<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>",
+            XHTMLItem(@"c1", @"ch1.xhtml"), XHTMLItem(@"c2", @"ch2.xhtml")];
+    NSString *opf =
+        [RDEPUBFixture opfWithMetadata:@""
+                              manifest:manifest
+                                 spine:@"<itemref idref=\"c1\"/><itemref idref=\"c2\"/>"];
+    NSDictionary *files = @{@"ch1.xhtml" : @"x", @"ch2.xhtml" : @"y", @"toc.ncx" : ncx};
+    RDEPUBPackage *package = [RDEPUBPackage
+        packageWithArchive:[RDEPUBFixture archiveWithOPF:opf atPath:@"content.opf" files:files]
+                     error:NULL];
+    RDAssertEqualInt(3, package.toc.count);
+    RDAssertEqualObjects(@"One-A", [[package.toc objectAtIndex:1] title]);
+    RDAssertEqualObjects(@"a", [[package.toc objectAtIndex:1] fragment]);
+    RDAssertEqualInt(1, [[package.toc objectAtIndex:1] level]);
+    RDAssertEqualInt(1, [[package.toc objectAtIndex:2] spineIndex]);
+}
+
+RDTest(epubPrefersTheNavigationDocumentAndFallsBackToTheNCX) {
+    // A nav item that is not valid XML must not hide a good NCX.
+    NSString *ncx = @"<ncx><navMap><navPoint><navLabel><text>From NCX</text></navLabel><content "
+                    @"src=\"ch1.xhtml\"/></navPoint></navMap></ncx>";
+    NSString *manifest = [NSString
+        stringWithFormat:
+            @"%@<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" "
+            @"properties=\"nav\"/>"
+            @"<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>",
+            XHTMLItem(@"c1", @"ch1.xhtml")];
+    NSString *opf = [RDEPUBFixture opfWithMetadata:@""
+                                          manifest:manifest
+                                             spine:@"<itemref idref=\"c1\"/>"];
+    NSDictionary *files = @{@"ch1.xhtml" : @"x", @"nav.xhtml" : @"<<< broken", @"toc.ncx" : ncx};
+    RDEPUBPackage *package = [RDEPUBPackage
+        packageWithArchive:[RDEPUBFixture archiveWithOPF:opf atPath:@"content.opf" files:files]
+                     error:NULL];
+    RDAssertEqualInt(1, package.toc.count);
+    RDAssertEqualObjects(@"From NCX", [[package.toc objectAtIndex:0] title]);
+}
+
+RDTest(epubWithoutAnyContentsHasAnEmptyTOC) {
+    RDEPUBPackage *package = Package(@"", kOneChapterManifest, kOneChapterSpine);
+    RDAssertTrue(package != nil);
+    RDAssertEqualInt(0, package.toc.count);
+}
+
+RDTest(epubUsesTheTocNavEvenWhenAnotherNavComesFirst) {
+    NSString *body =
+        @"<nav epub:type=\"landmarks\"><ol><li><a href=\"ch2.xhtml\">Landmark</a></li></ol></nav>"
+        @"<nav epub:type=\"toc\"><ol><li><a href=\"ch1.xhtml\">Real contents</a></li></ol></nav>";
+    RDEPUBPackage *package = PackageWithNav(body);
+    RDAssertEqualInt(1, package.toc.count);
+    RDAssertEqualObjects(@"Real contents", [[package.toc objectAtIndex:0] title]);
+}
+
+RDTest(epubTOCLinksToMissingOrExternalFilesHaveNoTarget) {
+    NSString *body = @"<nav epub:type=\"toc\"><ol>"
+                     @"<li><a href=\"gone.xhtml#part\">Missing file</a></li>"
+                     @"<li><a href=\"http://example.com/x\">Website</a></li>"
+                     @"<li><a href=\"ch1.xhtml#ok\">Fine</a></li></ol></nav>";
+    RDEPUBPackage *package = PackageWithNav(body);
+    RDAssertEqualInt(3, package.toc.count);
+    RDEPUBTOCEntry *missing = [package.toc objectAtIndex:0];
+    RDAssertEqualObjects(@"Missing file", missing.title);
+    RDAssertTrue(missing.path == nil);
+    RDAssertTrue(missing.fragment == nil);
+    RDAssertEqualInt(NSNotFound, missing.spineIndex);
+    RDAssertTrue([[package.toc objectAtIndex:1] path] == nil);
+    RDAssertEqualObjects(@"ok", [[package.toc objectAtIndex:2] fragment]);
+}

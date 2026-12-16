@@ -64,6 +64,43 @@ NSString *RDEPUBFragmentOfHref(NSString *href) {
     return fragment.length ? fragment : nil;
 }
 
+static NSString *CollapsedText(NSString *text) {
+    // Foundation's whitespace set includes the non-breaking space.
+    NSMutableArray *words = [NSMutableArray array];
+    for (NSString *word in
+         [text componentsSeparatedByCharactersInSet:[NSCharacterSet
+                                                        whitespaceAndNewlineCharacterSet]]) {
+        if (word.length)
+            [words addObject:word];
+    }
+    return [words componentsJoinedByString:@" "];
+}
+
+@implementation RDEPUBTOCEntry
+
+@synthesize title = _title;
+@synthesize path = _path;
+@synthesize fragment = _fragment;
+@synthesize level = _level;
+@synthesize spineIndex = _spineIndex;
+
+- (instancetype)initWithTitle:(NSString *)title
+                         path:(NSString *)path
+                     fragment:(NSString *)fragment
+                        level:(NSUInteger)level
+                   spineIndex:(NSUInteger)spineIndex {
+    if ((self = [super init])) {
+        _title = [title copy];
+        _path = [path copy];
+        _fragment = [fragment copy];
+        _level = level;
+        _spineIndex = spineIndex;
+    }
+    return self;
+}
+
+@end
+
 @implementation RDEPUBItem
 
 @synthesize identifier = _identifier;
@@ -98,6 +135,8 @@ NSString *RDEPUBFragmentOfHref(NSString *href) {
 @synthesize packagePath = _packagePath;
 @synthesize manifest = _manifest;
 @synthesize spine = _spine;
+@synthesize coverPath = _coverPath;
+@synthesize toc = _toc;
 
 + (RDEPUBPackage *)packageWithArchive:(RDZipArchive *)archive error:(NSError **)error {
     NSError *failure = nil;
@@ -197,7 +236,117 @@ NSString *RDEPUBFragmentOfHref(NSString *href) {
     _manifest = [manifest copy];
     _spine = [spine copy];
     _itemsByPath = [byPath copy];
+    _coverPath = [[self coverPathFromPackage:package byIdentifier:byIdentifier] copy];
+    _toc = [[self tableOfContentsFromArchive:archive] copy];
     return YES;
+}
+
+- (NSString *)coverPathFromPackage:(RDXMLElement *)package
+                      byIdentifier:(NSDictionary *)byIdentifier {
+    NSMutableArray *candidates = [NSMutableArray array];
+    for (RDEPUBItem *item in _manifest) {
+        if ([item.properties containsObject:@"cover-image"])
+            [candidates addObject:item]; // EPUB 3
+    }
+    for (RDXMLElement *meta in [[package firstChildNamed:@"metadata"] childrenNamed:@"meta"]) {
+        RDEPUBItem *item = [[meta attribute:@"name"] isEqualToString:@"cover"]
+                               ? [byIdentifier objectForKey:[meta attribute:@"content"] ?: @""]
+                               : nil;
+        if (item)
+            [candidates addObject:item]; // EPUB 2
+    }
+    for (RDEPUBItem *item in candidates) {
+        if ([item.mediaType hasPrefix:@"image/"])
+            return item.path;
+    }
+    return nil;
+}
+
+- (NSUInteger)spineIndexOfPath:(NSString *)path {
+    for (NSUInteger i = 0; i < _spine.count; i++) {
+        if ([[(RDEPUBItem *)[_spine objectAtIndex:i] path] isEqualToString:path])
+            return i;
+    }
+    return NSNotFound;
+}
+
+- (RDEPUBTOCEntry *)entryWithTitle:(NSString *)title
+                              href:(NSString *)href
+                          basePath:(NSString *)basePath
+                             level:(NSUInteger)level {
+    NSString *path = href ? RDEPUBResolvePath(basePath, href) : nil;
+    if (path && ![_itemsByPath objectForKey:path])
+        path = nil;
+    return [[RDEPUBTOCEntry alloc] initWithTitle:title
+                                            path:path
+                                        fragment:path ? RDEPUBFragmentOfHref(href) : nil
+                                           level:level
+                                      spineIndex:path ? [self spineIndexOfPath:path] : NSNotFound];
+}
+
+- (NSArray *)tableOfContentsFromArchive:(RDZipArchive *)archive {
+    for (RDEPUBItem *item in _manifest) {
+        if (![item.properties containsObject:@"nav"])
+            continue;
+        NSData *data = [archive dataForEntry:item.path error:NULL];
+        RDXMLElement *document = data ? [RDXMLElement parseData:data error:NULL] : nil;
+        NSMutableArray *entries = [NSMutableArray array];
+        for (RDXMLElement *nav in [document descendantsNamed:@"nav"]) {
+            if ([[[nav attribute:@"type"] componentsSeparatedByString:@" "]
+                    containsObject:@"toc"]) {
+                [self addNavList:[nav firstChildNamed:@"ol"] level:0 basePath:item.path to:entries];
+                break;
+            }
+        }
+        if (entries.count)
+            return entries;
+    }
+    for (RDEPUBItem *item in _manifest) {
+        if (![item.mediaType isEqualToString:@"application/x-dtbncx+xml"])
+            continue;
+        NSData *data = [archive dataForEntry:item.path error:NULL];
+        RDXMLElement *document = data ? [RDXMLElement parseData:data error:NULL] : nil;
+        NSMutableArray *entries = [NSMutableArray array];
+        [self addNavPoints:[document firstChildNamed:@"navMap"]
+                     level:0
+                  basePath:item.path
+                        to:entries];
+        if (entries.count)
+            return entries;
+    }
+    return @[];
+}
+
+- (void)addNavList:(RDXMLElement *)list
+             level:(NSUInteger)level
+          basePath:(NSString *)basePath
+                to:(NSMutableArray *)entries {
+    for (RDXMLElement *li in [list childrenNamed:@"li"]) {
+        RDXMLElement *label = [li firstChildNamed:@"a"] ?: [li firstChildNamed:@"span"];
+        if (label) {
+            [entries addObject:[self entryWithTitle:CollapsedText(label.allText)
+                                               href:[label attribute:@"href"]
+                                           basePath:basePath
+                                              level:level]];
+        }
+        [self addNavList:[li firstChildNamed:@"ol"] level:level + 1 basePath:basePath to:entries];
+    }
+}
+
+- (void)addNavPoints:(RDXMLElement *)parent
+               level:(NSUInteger)level
+            basePath:(NSString *)basePath
+                  to:(NSMutableArray *)entries {
+    for (RDXMLElement *point in [parent childrenNamed:@"navPoint"]) {
+        NSString *title = CollapsedText(
+            [[[point firstChildNamed:@"navLabel"] firstChildNamed:@"text"] allText] ?: @"");
+        [entries
+            addObject:[self entryWithTitle:title
+                                      href:[[point firstChildNamed:@"content"] attribute:@"src"]
+                                  basePath:basePath
+                                     level:level]];
+        [self addNavPoints:point level:level + 1 basePath:basePath to:entries];
+    }
 }
 
 - (RDEPUBItem *)itemForPath:(NSString *)path {

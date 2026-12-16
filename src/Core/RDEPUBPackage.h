@@ -44,6 +44,32 @@ FOUNDATION_EXPORT NSString *_Nullable RDEPUBFragmentOfHref(NSString *href);
 @property (nonatomic, readonly) BOOL linear;
 @end
 
+/// One line of the table of contents.
+@interface RDEPUBTOCEntry : NSObject {
+  @private
+    NSString *_title;
+    NSString *_path;
+    NSString *_fragment;
+    NSUInteger _level;
+    NSUInteger _spineIndex;
+}
+- (instancetype)initWithTitle:(NSString *)title
+                         path:(nullable NSString *)path
+                     fragment:(nullable NSString *)fragment
+                        level:(NSUInteger)level
+                   spineIndex:(NSUInteger)spineIndex;
+@property (nonatomic, readonly) NSString *title;
+/// The archive path it points at, or nil for a heading with no link (or a link that cannot be
+/// followed).
+@property (nonatomic, readonly, nullable) NSString *path;
+/// The `#fragment` of the link, if any.
+@property (nonatomic, readonly, nullable) NSString *fragment;
+/// Nesting depth, 0 for top level.
+@property (nonatomic, readonly) NSUInteger level;
+/// Index of the target in the spine, or NSNotFound.
+@property (nonatomic, readonly) NSUInteger spineIndex;
+@end
+
 /// What an EPUB says about itself: metadata, reading order, cover and table of contents.
 /// All paths are paths inside the zip archive.
 @interface RDEPUBPackage : NSObject {
@@ -56,6 +82,8 @@ FOUNDATION_EXPORT NSString *_Nullable RDEPUBFragmentOfHref(NSString *href);
     NSArray *_manifest;
     NSArray *_spine;
     NSDictionary *_itemsByPath;
+    NSString *_coverPath;
+    NSArray *_toc;
 }
 
 + (nullable RDEPUBPackage *)packageWithArchive:(RDZipArchive *)archive error:(NSError **)error;
@@ -70,6 +98,12 @@ FOUNDATION_EXPORT NSString *_Nullable RDEPUBFragmentOfHref(NSString *href);
 @property (nonatomic, readonly) NSArray<RDEPUBItem *> *manifest;
 /// The reading order: spine entries whose file is listed and present, in spine order. Never empty.
 @property (nonatomic, readonly) NSArray<RDEPUBItem *> *spine;
+
+/// The cover image's archive path, if the book names one.
+@property (nonatomic, readonly, nullable) NSString *coverPath;
+/// The table of contents in reading order, nested entries following their parent. Empty if the book
+/// has none.
+@property (nonatomic, readonly) NSArray<RDEPUBTOCEntry *> *toc;
 
 - (nullable RDEPUBItem *)itemForPath:(NSString *)path;
 

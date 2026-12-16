@@ -32,6 +32,7 @@ The host build uses the Theos clang against GNUstep's gcc runtime (the only one 
 - Properties use `retain`, `copy` or `assign`, never `strong` or `weak`. Ivars are only assigned directly for primitive types.
 - Never keep an autoreleased object in a plain ivar. Assign through the property setter.
 - Objects created by `alloc`/`init` leak in host tests. That is accepted; the test process is short-lived.
+- No `@YES`/`@(n)` boxing and no `array[i]`/`dict[key]` subscripts: the host runtime mishandles them. Use `[NSNumber numberWithBool:]`, `objectAtIndex:` and `objectForKey:`. Dictionary and array *literals* are fine.
 - Each test runs inside its own autorelease pool, which exposes dangling-pointer bugs.
 - The host's legacy runtime has **no ivars in class extensions or `@implementation`, and no automatic property synthesis**. Declare every instance variable in the public `@interface` under `@private`, and give each property an explicit `@synthesize name = _name;`. For private state, prefer a plain `@private` ivar assigned from a `copy` over a property.
 
