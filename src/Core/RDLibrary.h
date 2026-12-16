@@ -17,6 +17,12 @@ typedef NS_ENUM(NSInteger, RDBookFormat) {
     RDBookFormatPDF = 1,
 };
 
+typedef NS_ENUM(NSInteger, RDLibrarySort) {
+    RDLibrarySortLastRead,  ///< books read recently first, then unread ones, newest added first
+    RDLibrarySortTitle,     ///< A to Z, ignoring case
+    RDLibrarySortDateAdded, ///< newest first
+};
+
 /// One book in the library. Immutable: the library replaces it when it changes.
 @interface RDBook : NSObject {
   @private
@@ -53,6 +59,15 @@ typedef NS_ENUM(NSInteger, RDBookFormat) {
     BOOL _wasRecovered;
 }
 
+/// Opens the library kept in `rootPath`.
+/// - No library.json yet: an empty library (nothing is written until something is added).
+/// - A library.json that is unreadable as a library: set aside as library.json.bad, an empty
+/// library, and
+///   `wasRecovered` is set. Books stay in Books/; add them again and their notes reattach (same
+///   SHA-1).
+/// - A library.json from a newer app: nil with RDLibraryErrorUnsupportedVersion; the file is left
+/// untouched.
+/// - Something unreadable at that path (a folder): nil with RDLibraryErrorIO.
 + (nullable RDLibrary *)libraryAtPath:(NSString *)rootPath error:(NSError **)error;
 
 @property (nonatomic, readonly) NSString *rootPath;
@@ -60,6 +75,24 @@ typedef NS_ENUM(NSInteger, RDBookFormat) {
 /// True if library.json was unreadable and has been set aside as library.json.bad; the library then
 /// starts empty.
 @property (nonatomic, readonly) BOOL wasRecovered;
+
+- (NSArray<RDBook *> *)booksSortedBy:(RDLibrarySort)sort;
+
+/// Notes that the book was read: `progress` (clamped to 0...1, NaN keeps the old value) and the
+/// time. Returns the updated book, or nil if the book is not in this library. Changes the list in
+/// memory; call -save: to keep them.
+- (nullable RDBook *)recordReadingOfBook:(RDBook *)book
+                                progress:(double)progress
+                                      at:(NSTimeInterval)time;
+
+/// Writes library.json (atomically).
+- (BOOL)save:(NSError **)error;
+
+/// Removes the book from the list, then deletes its file and cover, and its annotations if asked.
+/// If the list cannot be saved nothing is removed.
+- (BOOL)deleteBook:(RDBook *)book
+    deletingAnnotations:(BOOL)deleteAnnotations
+                  error:(NSError **)error;
 
 /// Copies the .epub or .pdf into the library and returns its book. A book that is already there
 /// (same contents) is returned as it is, with `isNew` NO. On any failure nothing is left behind.

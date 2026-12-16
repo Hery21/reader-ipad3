@@ -223,3 +223,214 @@ RDTest(aFailedLibrarySaveRollsTheImportBack) {
     RDAssertEqualInt(0, FileCount([library.rootPath stringByAppendingPathComponent:@"Books"]));
     RDAssertEqualInt(0, FileCount([library.rootPath stringByAppendingPathComponent:@"Covers"]));
 }
+
+// ---- ordering ----
+
+static RDBook *AddEPUB(RDLibrary *library, NSString *title) {
+    return [library importBookAtPath:SourceFile([title stringByAppendingString:@".epub"],
+                                                [RDEPUBFixture epubDataWithTitle:title
+                                                                          author:nil
+                                                                           cover:nil])
+                               isNew:NULL
+                               error:NULL];
+}
+
+static NSString *Titles(NSArray *books) {
+    NSMutableArray *titles = [NSMutableArray array];
+    for (RDBook *book in books)
+        [titles addObject:book.title];
+    return [titles componentsJoinedByString:@","];
+}
+
+RDTest(booksCanBeSortedByTitleIgnoringCase) {
+    RDLibrary *library = NewLibrary();
+    AddEPUB(library, @"cherry");
+    AddEPUB(library, @"Banana");
+    AddEPUB(library, @"apple");
+    RDAssertEqualObjects(@"apple,Banana,cherry",
+                         Titles([library booksSortedBy:RDLibrarySortTitle]));
+}
+
+RDTest(booksCanBeSortedByNewestAddedFirst) {
+    RDLibrary *library = NewLibrary();
+    AddEPUB(library, @"first");
+    AddEPUB(library, @"second");
+    AddEPUB(library, @"third");
+    RDAssertEqualObjects(@"third,second,first",
+                         Titles([library booksSortedBy:RDLibrarySortDateAdded]));
+}
+
+RDTest(booksReadRecentlyComeFirstThenUnreadOnesNewestFirst) {
+    RDLibrary *library = NewLibrary();
+    RDBook *a = AddEPUB(library, @"a");
+    RDBook *b = AddEPUB(library, @"b");
+    AddEPUB(library, @"c");
+    AddEPUB(library, @"d");
+    [library recordReadingOfBook:a progress:0.2 at:1000];
+    [library recordReadingOfBook:b progress:0.5 at:2000];
+    RDAssertEqualObjects(@"b,a,d,c", Titles([library booksSortedBy:RDLibrarySortLastRead]));
+}
+
+// ---- reading progress ----
+
+RDTest(readingUpdatesProgressAndLastReadAndIsRemembered) {
+    NSString *root = [FreshDirectory(@"root") stringByAppendingPathComponent:@"Library"];
+    RDLibrary *library = [RDLibrary libraryAtPath:root error:NULL];
+    RDBook *book = AddEPUB(library, @"Reading");
+    RDBook *updated = [library recordReadingOfBook:book progress:0.42 at:5000];
+    RDAssertTrue(updated.progress == 0.42);
+    RDAssertTrue(updated.lastRead == 5000);
+    RDAssertEqualObjects(book.identifier, updated.identifier);
+    RDAssertEqualObjects(@"Reading", updated.title);
+    RDAssertTrue(book.added == updated.added);
+    RDAssertTrue(
+        [library save:NULL]); // the app saves when a book is closed, not on every page turn
+    RDBook *reopened = [[[RDLibrary libraryAtPath:root error:NULL] books] objectAtIndex:0];
+    RDAssertTrue(reopened.progress == 0.42);
+    RDAssertTrue(reopened.lastRead == 5000);
+}
+
+RDTest(progressIsClampedAndNonsenseKeepsTheOldValue) {
+    RDLibrary *library = NewLibrary();
+    RDBook *book = AddEPUB(library, @"Clamped");
+    RDAssertTrue([library recordReadingOfBook:book progress:7 at:1].progress == 1);
+    RDAssertTrue([library recordReadingOfBook:book progress:-3 at:2].progress == 0);
+    [library recordReadingOfBook:book progress:0.5 at:3];
+    RDBook *kept = [library recordReadingOfBook:book progress:NAN at:4];
+    RDAssertTrue(kept.progress == 0.5);
+    RDAssertTrue(kept.lastRead == 4);
+}
+
+RDTest(readingABookTheLibraryDoesNotHaveDoesNothing) {
+    RDLibrary *library = NewLibrary();
+    RDLibrary *other = NewLibrary();
+    RDBook *stranger = AddEPUB(other, @"Stranger");
+    RDAssertTrue([library recordReadingOfBook:stranger progress:0.5 at:1] == nil);
+    RDAssertEqualInt(0, library.books.count);
+}
+
+// ---- deleting ----
+
+RDTest(deletingABookRemovesItsFilesAndEntry) {
+    NSString *root = [FreshDirectory(@"root") stringByAppendingPathComponent:@"Library"];
+    RDLibrary *library = [RDLibrary libraryAtPath:root error:NULL];
+    NSData *cover = [@"cover" dataUsingEncoding:NSUTF8StringEncoding];
+    RDBook *book =
+        [library importBookAtPath:SourceFile(@"d.epub", [RDEPUBFixture epubDataWithTitle:@"Doomed"
+                                                                                  author:nil
+                                                                                   cover:cover])
+                            isNew:NULL
+                            error:NULL];
+    RDBook *keeper = AddEPUB(library, @"Keeper");
+    NSString *file = [library filePathForBook:book], *coverPath = [library coverPathForBook:book];
+    NSError *error = nil;
+    RDAssertTrue([library deleteBook:book deletingAnnotations:NO error:&error]);
+    RDAssertTrue(!Exists(file));
+    RDAssertTrue(!Exists(coverPath));
+    RDAssertEqualInt(1, library.books.count);
+    RDAssertTrue([library isFilePresentForBook:keeper]);
+    RDAssertEqualInt(1, [[RDLibrary libraryAtPath:root error:NULL] books].count);
+    RDAssertTrue(![library deleteBook:book deletingAnnotations:NO error:&error]); // already gone
+}
+
+RDTest(annotationsAreKeptOrDeletedAsAsked) {
+    RDLibrary *library = NewLibrary();
+    RDBook *kept = AddEPUB(library, @"Keep notes");
+    RDBook *dropped = AddEPUB(library, @"Drop notes");
+    [[NSFileManager defaultManager]
+              createDirectoryAtPath:[library.rootPath stringByAppendingPathComponent:@"Annotations"]
+        withIntermediateDirectories:YES
+                         attributes:nil
+                              error:NULL];
+    for (RDBook *book in @[ kept, dropped ])
+        [[RDEPUBFixture pdfData] writeToFile:[library annotationsPathForBook:book] atomically:YES];
+    RDAssertTrue([library deleteBook:kept deletingAnnotations:NO error:NULL]);
+    RDAssertTrue([library deleteBook:dropped deletingAnnotations:YES error:NULL]);
+    RDAssertTrue(Exists([library annotationsPathForBook:kept]));
+    RDAssertTrue(!Exists([library annotationsPathForBook:dropped]));
+}
+
+RDTest(aBookWhoseFileIsAlreadyGoneCanStillBeDeleted) {
+    RDLibrary *library = NewLibrary();
+    RDBook *book = AddEPUB(library, @"Lost file");
+    [[NSFileManager defaultManager] removeItemAtPath:[library filePathForBook:book] error:NULL];
+    RDAssertTrue(![library isFilePresentForBook:book]);
+    RDAssertTrue([library deleteBook:book deletingAnnotations:NO error:NULL]);
+    RDAssertEqualInt(0, library.books.count);
+}
+
+RDTest(aFailedSaveKeepsTheBookWhenDeleting) {
+    RDLibrary *library = NewLibrary();
+    RDBook *book = AddEPUB(library, @"Stays");
+    [[NSFileManager defaultManager]
+        removeItemAtPath:[library.rootPath stringByAppendingPathComponent:@"library.json"]
+                   error:NULL];
+    [[NSFileManager defaultManager]
+              createDirectoryAtPath:[library.rootPath
+                                        stringByAppendingPathComponent:@"library.json"]
+        withIntermediateDirectories:YES
+                         attributes:nil
+                              error:NULL];
+    NSError *error = nil;
+    RDAssertTrue(![library deleteBook:book deletingAnnotations:NO error:&error]);
+    RDAssertEqualInt(RDLibraryErrorIO, error.code);
+    RDAssertEqualInt(1, library.books.count);
+    RDAssertTrue([library isFilePresentForBook:book]); // nothing was removed
+}
+
+// ---- a damaged list ----
+
+RDTest(aCorruptLibraryFileIsSetAsideAndTheLibraryStartsEmpty) {
+    NSString *root = FreshDirectory(@"root");
+    NSString *file = [root stringByAppendingPathComponent:@"library.json"];
+    NSData *garbage = [@"{{{ not json" dataUsingEncoding:NSUTF8StringEncoding];
+    [garbage writeToFile:file atomically:YES];
+    NSError *error = nil;
+    RDLibrary *library = [RDLibrary libraryAtPath:root error:&error];
+    RDAssertTrue(library != nil);
+    RDAssertTrue(library.wasRecovered);
+    RDAssertEqualInt(0, library.books.count);
+    RDAssertEqualObjects(garbage,
+                         [NSData dataWithContentsOfFile:[file stringByAppendingString:@".bad"]]);
+    RDAssertTrue(!Exists(file));
+}
+
+RDTest(aLibraryFileWithAMalformedBookIsSetAside) {
+    NSString *root = FreshDirectory(@"root");
+    NSString *file = [root stringByAppendingPathComponent:@"library.json"];
+    NSString *good =
+        @"{\"id\":\"g\",\"title\":\"Good\",\"format\":0,\"added\":1,\"lastRead\":0,\"progress\":0}";
+    NSString *json = [NSString stringWithFormat:@"{\"version\":1,\"books\":[%@,{\"id\":\"x\"}]}",
+                                                good]; // a good book, then a bad one
+    [[json dataUsingEncoding:NSUTF8StringEncoding] writeToFile:file atomically:YES];
+    RDLibrary *library = [RDLibrary libraryAtPath:root error:NULL];
+    RDAssertTrue(library.wasRecovered);
+    RDAssertEqualInt(0, library.books.count);
+    RDAssertTrue(Exists([file stringByAppendingString:@".bad"]));
+}
+
+RDTest(aLibraryFileFromANewerAppIsNeverTouched) {
+    NSString *root = FreshDirectory(@"root");
+    NSString *file = [root stringByAppendingPathComponent:@"library.json"];
+    NSData *future =
+        [@"{\"version\":7,\"books\":[],\"shelves\":[]}" dataUsingEncoding:NSUTF8StringEncoding];
+    [future writeToFile:file atomically:YES];
+    NSError *error = nil;
+    RDAssertTrue([RDLibrary libraryAtPath:root error:&error] == nil);
+    RDAssertEqualInt(RDLibraryErrorUnsupportedVersion, error.code);
+    RDAssertEqualObjects(future, [NSData dataWithContentsOfFile:file]);
+    RDAssertTrue(!Exists([file stringByAppendingString:@".bad"]));
+}
+
+RDTest(anUnreadableLibraryPathIsAnErrorNotACorruptFile) {
+    NSString *root = FreshDirectory(@"root");
+    NSString *file = [root stringByAppendingPathComponent:@"library.json"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:file
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:NULL];
+    NSError *error = nil;
+    RDAssertTrue([RDLibrary libraryAtPath:root error:&error] == nil);
+    RDAssertEqualInt(RDLibraryErrorIO, error.code);
+    RDAssertTrue(!Exists([file stringByAppendingString:@".bad"]));
+}

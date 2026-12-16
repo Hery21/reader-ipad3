@@ -123,27 +123,48 @@ static NSString *ExtensionForFormat(RDBookFormat format) {
     RDLibrary *library = [[RDLibrary alloc] init];
     library->_rootPath = [rootPath copy];
     library->_books = [[NSMutableArray alloc] init];
+    NSString *file = [library libraryFilePath];
     RDJSONFileStatus status;
-    id object = [RDJSONFile readPath:[library libraryFilePath] status:&status];
+    id object = [RDJSONFile readPath:file status:&status];
     if (status == RDJSONFileMissing)
         return library;
-    NSDictionary *form = [object isKindOfClass:[NSDictionary class]] ? object : nil;
-    id books = [form objectForKey:@"books"];
-    if (status != RDJSONFileRead ||
-        ![[form objectForKey:@"version"] isKindOfClass:[NSNumber class]] ||
-        ![books isKindOfClass:[NSArray class]]) {
+    if (status == RDJSONFileUnreadable) {
         if (error)
-            *error = LibraryError(RDLibraryErrorIO, @"library.json is not readable");
+            *error = LibraryError(RDLibraryErrorIO,
+                                  [NSString stringWithFormat:@"Could not read %@", file]);
         return nil;
     }
-    for (id bookForm in books) {
+    NSDictionary *form = [object isKindOfClass:[NSDictionary class]] ? object : nil;
+    id version = [form objectForKey:@"version"];
+    if ([version isKindOfClass:[NSNumber class]] && [version integerValue] > kFormatVersion) {
+        if (error)
+            *error = LibraryError(RDLibraryErrorUnsupportedVersion,
+                                  @"The library was written by a newer version of the app");
+        return nil;
+    }
+    id books = [form objectForKey:@"books"];
+    BOOL ok = status == RDJSONFileRead && [version isKindOfClass:[NSNumber class]] &&
+              [books isKindOfClass:[NSArray class]];
+    for (id bookForm in ok ? books : nil) {
         RDBook *book = [RDBook bookFromDictionary:bookForm];
         if (!book) {
-            if (error)
-                *error = LibraryError(RDLibraryErrorIO, @"library.json holds a malformed book");
-            return nil;
+            ok = NO;
+            break;
         }
         [library->_books addObject:book];
+    }
+    if (!ok) {
+        // Never overwrite what we could not read: set it aside first.
+        if (![RDJSONFile setAsideFileAtPath:file]) {
+            if (error)
+                *error = LibraryError(
+                    RDLibraryErrorIO,
+                    [NSString
+                        stringWithFormat:@"Could not set aside the unreadable file %@", file]);
+            return nil;
+        }
+        [library->_books removeAllObjects];
+        library->_wasRecovered = YES;
     }
     return library;
 }
@@ -162,6 +183,102 @@ static NSString *ExtensionForFormat(RDBookFormat format) {
 
 - (BOOL)save {
     return [RDJSONFile writeObject:[self dictionaryRepresentation] toPath:[self libraryFilePath]];
+}
+
+- (BOOL)save:(NSError **)error {
+    if ([self save])
+        return YES;
+    if (error)
+        *error = LibraryError(RDLibraryErrorIO, @"Could not write the library list");
+    return NO;
+}
+
+// ordering
+
+static NSComparisonResult CompareNewestFirst(NSTimeInterval a, NSTimeInterval b) {
+    return a > b ? NSOrderedAscending : (a < b ? NSOrderedDescending : NSOrderedSame);
+}
+
+static NSComparisonResult CompareByLastRead(RDBook *a, RDBook *b, void *context) {
+    if ((a.lastRead > 0) != (b.lastRead > 0))
+        return a.lastRead > 0 ? NSOrderedAscending : NSOrderedDescending;
+    NSComparisonResult order =
+        a.lastRead > 0 ? CompareNewestFirst(a.lastRead, b.lastRead) : NSOrderedSame;
+    return order == NSOrderedSame ? CompareNewestFirst(a.added, b.added) : order;
+}
+
+static NSComparisonResult CompareByTitle(RDBook *a, RDBook *b, void *context) {
+    NSComparisonResult order = [a.title caseInsensitiveCompare:b.title];
+    return order == NSOrderedSame ? CompareNewestFirst(a.added, b.added) : order;
+}
+
+static NSComparisonResult CompareByDateAdded(RDBook *a, RDBook *b, void *context) {
+    return CompareNewestFirst(a.added, b.added);
+}
+
+- (NSArray *)booksSortedBy:(RDLibrarySort)sort {
+    NSComparisonResult (*compare)(id, id, void *) =
+        sort == RDLibrarySortTitle
+            ? CompareByTitle
+            : (sort == RDLibrarySortDateAdded ? CompareByDateAdded : CompareByLastRead);
+    return [_books sortedArrayUsingFunction:compare context:NULL];
+}
+
+- (RDBook *)bookInLibraryWithIdentifier:(NSString *)identifier {
+    for (RDBook *book in _books) {
+        if ([book.identifier isEqualToString:identifier])
+            return book;
+    }
+    return nil;
+}
+
+// reading and deleting
+
+- (RDBook *)recordReadingOfBook:(RDBook *)book progress:(double)progress at:(NSTimeInterval)time {
+    RDBook *current = [self bookInLibraryWithIdentifier:book.identifier];
+    if (!current)
+        return nil;
+    double fraction =
+        progress != progress
+            ? current.progress
+            : (progress < 0 ? 0 : (progress > 1 ? 1 : progress)); // NaN keeps the old value
+    RDBook *updated = [[RDBook alloc] initWithIdentifier:current.identifier
+                                                   title:current.title
+                                                  author:current.author
+                                                  format:current.format
+                                                   added:current.added
+                                                lastRead:time
+                                                progress:fraction];
+    [_books replaceObjectAtIndex:[_books indexOfObjectIdenticalTo:current] withObject:updated];
+    return updated;
+}
+
+- (BOOL)deleteBook:(RDBook *)book
+    deletingAnnotations:(BOOL)deleteAnnotations
+                  error:(NSError **)error {
+    RDBook *current = [self bookInLibraryWithIdentifier:book.identifier];
+    if (!current) {
+        if (error)
+            *error = LibraryError(RDLibraryErrorIO, @"That book is not in the library");
+        return NO;
+    }
+    NSUInteger index = [_books indexOfObjectIdenticalTo:current];
+    [_books removeObjectAtIndex:index];
+    if (![self save]) { // the list comes first: a crash then leaves stray files, never a listed
+                        // book without its file
+        [_books insertObject:current atIndex:index];
+        if (error)
+            *error = LibraryError(RDLibraryErrorIO, @"Could not update the library list");
+        return NO;
+    }
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *cover = [self coverPathForBook:current];
+    [files removeItemAtPath:[self filePathForBook:current] error:NULL];
+    if (cover)
+        [files removeItemAtPath:cover error:NULL];
+    if (deleteAnnotations)
+        [files removeItemAtPath:[self annotationsPathForBook:current] error:NULL];
+    return YES;
 }
 
 // paths
