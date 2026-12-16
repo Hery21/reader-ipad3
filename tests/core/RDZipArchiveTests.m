@@ -1,6 +1,7 @@
 #import "RDTest.h"
 #import "RDZipArchive.h"
 #import "RDZipBuilder.h"
+#import <unistd.h>
 
 static NSData *Bytes(NSString *string) {
     return [string dataUsingEncoding:NSUTF8StringEncoding];
@@ -212,4 +213,90 @@ RDTest(zipRejectsAnEntryWhoseCompressedSizeRunsPastTheEnd) {
     NSError *error = nil;
     RDAssertTrue([archive dataForEntry:@"a" error:&error] == nil);
     RDAssertEqualInt(RDZipErrorTruncated, error.code);
+}
+
+static NSString *FreshDirectory(void) {
+    static int counter = 0;
+    NSString *path = [NSTemporaryDirectory()
+        stringByAppendingPathComponent:[NSString stringWithFormat:@"rd-extract-%d-%d", getpid(),
+                                                                  counter++]];
+    [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+    return path;
+}
+
+RDTest(zipExtractsFilesAndNestedFolders) {
+    NSData *zip = [RDZipBuilder zipWithEntries:@[
+        Entry(@"mimetype", @"application/epub+zip"),
+        Entry(@"META-INF/", @""),
+        Entry(@"OEBPS/text/ch1.xhtml", @"<p>one</p>"),
+    ]
+                                       comment:nil];
+    NSString *dir = FreshDirectory();
+    NSError *error = nil;
+    RDAssertTrue([[RDZipArchive archiveWithData:zip error:NULL] extractToDirectory:dir
+                                                                             error:&error]);
+    RDAssertTrue(error == nil);
+    RDAssertEqualObjects(
+        Bytes(@"application/epub+zip"),
+        [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"mimetype"]]);
+    RDAssertEqualObjects(
+        Bytes(@"<p>one</p>"),
+        [NSData
+            dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"OEBPS/text/ch1.xhtml"]]);
+    BOOL isDirectory = NO;
+    RDAssertTrue([[NSFileManager defaultManager]
+                     fileExistsAtPath:[dir stringByAppendingPathComponent:@"META-INF"]
+                          isDirectory:&isDirectory] &&
+                 isDirectory);
+    [[NSFileManager defaultManager] removeItemAtPath:dir error:NULL];
+}
+
+RDTest(zipRefusesNamesThatEscapeTheDirectoryAndWritesNothing) {
+    NSArray *bad =
+        @[ @"../evil.txt", @"/etc/evil.txt", @"a/../../evil.txt", @"a/b/../../../evil.txt", @"" ];
+    for (NSString *name in bad) {
+        NSData *zip =
+            [RDZipBuilder zipWithEntries:@[ Entry(@"fine.txt", @"ok"), Entry(name, @"bad") ]
+                                 comment:nil];
+        NSString *dir = FreshDirectory();
+        NSError *error = nil;
+        RDAssertTrue(![[RDZipArchive archiveWithData:zip error:NULL] extractToDirectory:dir
+                                                                                  error:&error]);
+        RDAssertEqualInt(RDZipErrorUnsafePath, error.code);
+        // Nothing is extracted at all, not even the harmless entry listed first.
+        RDAssertTrue(![[NSFileManager defaultManager]
+            fileExistsAtPath:[dir stringByAppendingPathComponent:@"fine.txt"]]);
+        RDAssertTrue(![[NSFileManager defaultManager]
+            fileExistsAtPath:[[dir stringByDeletingLastPathComponent]
+                                 stringByAppendingPathComponent:@"evil.txt"]]);
+    }
+}
+
+RDTest(zipExtractionStopsOnACorruptEntry) {
+    NSMutableData *zip = [[RDZipBuilder zipWithEntries:@[ Entry(@"a", @"hello") ]
+                                               comment:nil] mutableCopy];
+    ((uint8_t *)zip.mutableBytes)[31] ^= 0xFF;
+    NSString *dir = FreshDirectory();
+    NSError *error = nil;
+    RDAssertTrue(![[RDZipArchive archiveWithData:zip error:NULL] extractToDirectory:dir
+                                                                              error:&error]);
+    RDAssertEqualInt(RDZipErrorCorruptEntry, error.code);
+    [[NSFileManager defaultManager] removeItemAtPath:dir error:NULL];
+}
+
+RDTest(zipRefusesNamesWithControlCharacters) {
+    // A NUL would cut the path short in C file APIs; other control characters are never legitimate.
+    NSArray *bad = @[
+        [NSString stringWithFormat:@"safe%C.txt", (unichar)0],
+        [NSString stringWithFormat:@"a%Cb", (unichar)10],
+        [NSString stringWithFormat:@"tab%C", (unichar)9]
+    ];
+    for (NSString *name in bad) {
+        NSString *dir = FreshDirectory();
+        NSError *error = nil;
+        RDAssertTrue(![[RDZipArchive
+            archiveWithData:[RDZipBuilder zipWithEntries:@[ Entry(name, @"x") ] comment:nil]
+                      error:NULL] extractToDirectory:dir error:&error]);
+        RDAssertEqualInt(RDZipErrorUnsafePath, error.code);
+    }
 }

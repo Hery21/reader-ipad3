@@ -174,6 +174,66 @@ static BOOL ReadU32(NSData *data, NSUInteger offset, uint32_t *value) {
     return status == Z_STREAM_END && produced == size ? out : nil;
 }
 
+/// An entry name is safe if it is relative and never steps up with "..".
+static BOOL IsSafeEntryName(NSString *name) {
+    if (name.length == 0 || [name hasPrefix:@"/"] ||
+        [name rangeOfString:@"\\"].location != NSNotFound)
+        return NO;
+    // Includes NUL, which would cut the path short in C file APIs.
+    if ([name rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location != NSNotFound)
+        return NO;
+    for (NSString *part in [name componentsSeparatedByString:@"/"]) {
+        if ([part isEqualToString:@".."])
+            return NO;
+    }
+    return YES;
+}
+
+- (BOOL)extractToDirectory:(NSString *)directory error:(NSError **)error {
+    for (NSString *name in _entryNames) {
+        if (!IsSafeEntryName(name)) {
+            if (error)
+                *error = ZipError(RDZipErrorUnsafePath,
+                                  [NSString stringWithFormat:@"Unsafe entry name: %@", name]);
+            return NO;
+        }
+    }
+    NSFileManager *files = [NSFileManager defaultManager];
+    for (NSString *name in _entryNames) {
+        NSString *path = [directory stringByAppendingPathComponent:name];
+        NSError *failure = nil;
+        if ([name hasSuffix:@"/"]) {
+            if (![files createDirectoryAtPath:path
+                    withIntermediateDirectories:YES
+                                     attributes:nil
+                                          error:&failure]) {
+                if (error)
+                    *error = ZipError(RDZipErrorIO,
+                                      [NSString stringWithFormat:@"Could not create %@", path]);
+                return NO;
+            }
+            continue;
+        }
+        NSData *data = [self dataForEntry:name error:&failure];
+        if (!data) {
+            if (error)
+                *error = failure;
+            return NO;
+        }
+        if (![files createDirectoryAtPath:[path stringByDeletingLastPathComponent]
+                withIntermediateDirectories:YES
+                                 attributes:nil
+                                      error:NULL] ||
+            ![data writeToFile:path atomically:YES]) {
+            if (error)
+                *error =
+                    ZipError(RDZipErrorIO, [NSString stringWithFormat:@"Could not write %@", path]);
+            return NO;
+        }
+    }
+    return YES;
+}
+
 - (NSData *)readEntry:(RDZipEntry *)entry error:(NSError **)error {
     uint32_t signature;
     uint16_t nameLength, extraLength;

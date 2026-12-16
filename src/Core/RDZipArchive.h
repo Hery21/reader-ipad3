@@ -37,6 +37,11 @@ typedef NS_ENUM(NSInteger, RDZipError) {
 /// The entry's bytes, with size and checksum verified.
 - (nullable NSData *)dataForEntry:(NSString *)name error:(NSError **)error;
 
+/// Extracts every entry under `directory`, creating it if needed. All names are validated first, so
+/// a name that is absolute or climbs out with `..` fails with RDZipErrorUnsafePath before anything
+/// is written.
+- (BOOL)extractToDirectory:(NSString *)directory error:(NSError **)error;
+
 @end
 
 NS_ASSUME_NONNULL_END
