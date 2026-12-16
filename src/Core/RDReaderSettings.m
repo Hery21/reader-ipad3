@@ -205,7 +205,7 @@ static double Clamped(double value, double low, double high, double fallback) {
         stringWithFormat:
             @"html { background: %1$@ !important; }\n"
             @"body { background: %1$@ !important; color: %2$@ !important; font-size: %3$gpx; "
-            @"line-height: %4$g;%5$@ margin: 0; padding: 24px %6$gpx; -webkit-text-size-adjust: "
+            @"line-height: %4$g;%5$@ margin: 0; padding: 48px %6$gpx; -webkit-text-size-adjust: "
             @"none; word-wrap: break-word; }\n"
             @"body * { color: %2$@ !important; background-color: transparent !important;%5$@ }\n"
             @"a, a * { color: %7$@ !important; }\n"
