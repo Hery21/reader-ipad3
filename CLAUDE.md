@@ -8,7 +8,7 @@ A personal book-reader app for the user's own **iPad 3 (3rd gen, Apple A5X, 32-b
 
 ## Where we are
 
-We are in the **feasibility test** stage. The requirements below are agreed in conversation but not yet written up as a design doc, and they are not formally approved. Nothing has been compiled yet.
+We are in the **feasibility test** stage. The requirements below are agreed in conversation but not yet written up as a design doc, and they are not formally approved. **The feasibility test passed (Dec 16 2026):** HelloPad, built on Linux with Theos, runs on the iPad and shows "Running iOS 9.3.6". The working install route is jailbreak + AppSync, not a free Apple ID: see "Feasibility test results". Next: back to requirements, then a design doc, then a plan.
 
 This repo holds a **throwaway hello-world test** that answers one question: can we build a 32-bit iOS 9 app on Linux, without a Mac, and install it on the iPad?
 
@@ -25,10 +25,30 @@ This repo holds a **throwaway hello-world test** that answers one question: can 
 4. Install xtool (https://github.com/xtool-org/xtool). Then run `xtool auth`, which the **user** does with a throwaway Apple ID; Claude must not type passwords. Then plug in the iPad and run `xtool install HelloPad.ipa`. On native Ubuntu, usbmuxd handles USB. Under WSL, usbipd is needed.
 5. The test passes if the app opens on the iPad and shows "Running iOS 9.3.x". If it passes, go back to requirements, then a design doc, then a plan.
 
+## Feasibility test results (Ubuntu 26.04, Dec 15 2026)
+
+The iPad is actually an **iPad3,3 (cellular), iOS 9.3.6 (13G37)**.
+
+- **Building: works.** Theos on Linux links armv7. `build-ipa.sh` gives a `Mach-O armv7` binary, `LC_VERSION_MIN_IPHONEOS` 9.0, SDK 9.3. Lots of "linking .tbd built for iOS Simulator" linker warnings are harmless.
+- Gotchas hit on the way:
+  - The Theos installer asks apt for `libxml2`, which Ubuntu 26.04 renamed to `libxml2-16`. A patched copy of the installer fixed it. Run the installer as a normal user, not with sudo.
+  - `install-sdk iPhoneOS9.3` works. That SDK lacks `usr/lib/system/liblaunch.tbd`, which `libSystem.tbd` re-exports, so linking failed. An empty stub tbd was added to `~/theos/sdks/iPhoneOS9.3.sdk` (outside the repo).
+  - Theos's finished bundle is `.theos/obj/HelloPad.app`. `.theos/obj/armv7/HelloPad.app` is an intermediate with no Info.plist, and xtool rejects it as `invalidApp`. `build-ipa.sh` now packages the right one.
+  - xtool is the AppImage at `~/.local/bin/xtool` (1.24.0). Its signer is **zsign**, not rcodesign. It needs the anisette host `mac-ani.jkcoxson.com`. Tailscale MagicDNS failed to resolve that host, and `tailscale set --accept-dns=false` worked around it. xtool crashes inside Claude's Bash sandbox (`epoll_ctl` EPERM), so the user runs `xtool install` in their own terminal.
+  - The `idevicesyslog` default service is iOS 10+. Use `idevicesyslog --syslog-relay` for iOS 9.
+- **Installing with a free Apple ID (xtool): blocked on this iPad.** The first install succeeded, but **Verify App** in Settings failed ("needs internet"). Every reinstall since fails at the device's verification stage (`0xe800800d`). The iPad log shows the cause: `online-auth-agent: MIS: Could not find device identity, got error -25300` and then `installd: MIS: Auth agent contact failure`. The iPad's keychain has no device identity, so free-developer-certificate apps can't be authorized. The iPad reports itself as normally activated. The reason the identity is missing is unknown. The only other report found with this signature is a device with bypassed activation (github.com/overcast302/hacktiv8/issues/48).
+
+- **Installing via jailbreak: works. This is the route we use.**
+  - The iPad is jailbroken with **Carbon** (re-run after every reboot; fake-signed apps only open while jailbroken). Cydia works, but adding new sources fails with "Verification Error" (cause unknown; the akemi.ai certificate chains to GlobalSign Root CA, which iOS 9 trusts). Packages from the built-in sources install fine.
+  - **AppSync Unified 116.0** (`iphoneos-arm` .deb from github.com/akemin-dayo/AppSync releases) is installed. Theos's `ldid` fake-signature is then enough. No Apple ID needed.
+  - **Deploy loop:** `./build-ipa.sh && ideviceinstaller install HelloPad.ipa`, over USB. It works from Claude's sandbox and needs no Apple ID or network. The fallback is `afcclient put` into `/Downloads/`, then installing from Filza on the iPad.
+  - `xtool install` also works now, but only because AppSync skips the iPad's checks; the device identity is still missing. Don't use xtool: it spends the free Apple ID's certificate and adds a 7-day profile for nothing.
+  - OpenSSH is installed from Cydia, but port 22 stays closed even after a reboot and re-jailbreak. A tunnel over USB through usbmuxd was written for it (a small Python `ssh` ProxyCommand, kept only in the session scratchpad). SSH is no longer needed for deploys.
+
 ## Findings about xtool (from reading its source)
 
 - **Building with xtool: no.** It is 64-bit only. `arm64-apple-ios` is the only device triple (`Sources/XToolSupport/SDKBuilder.swift`). It forces `UIRequiredDeviceCapabilities = arm64` (`Sources/PackLib/Packer.swift`). The default minimum is iOS 13 (`Sources/PackLib/Planner.swift`). It builds with the current Xcode SDK, which has no armv7. Swift on iOS 9 would also need a bundled runtime. Do not try to patch this.
-- **Installing with xtool: probably yes.** `xtool install <ipa>` signs with a free Apple ID and installs over USB. The install code has handling for devices before iOS 9.3 (`Sources/XKit/Installation/ProfileManager.swift`). The signer is rcodesign. Its source switches to SHA-1 plus SHA-256 code directories when an app's min iOS is below 11, which is what iOS 9 needs. This is read from source and untested on a device.
+- **Installing with xtool: probably yes.** `xtool install <ipa>` signs with a free Apple ID and installs over USB. The install code has handling for devices before iOS 9.3 (`Sources/XKit/Installation/ProfileManager.swift`). The signer is zsign (1.24.0). (An earlier note said rcodesign; that was wrong for this version.) Signing and install worked on the device; the block was the iPad's online authorization, see above.
 - **Free Apple ID costs:** each signing revokes existing free certificates, which breaks other sideload tools on the same ID. Apps expire after 7 days and must be re-installed.
 
 ## Ruled out

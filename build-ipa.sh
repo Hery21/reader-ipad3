@@ -2,13 +2,15 @@
 # Build HelloPad with Theos, check it is 32-bit armv7, and zip it into HelloPad.ipa.
 set -euo pipefail
 cd "$(dirname "$0")"
-: "${THEOS:?THEOS is not set - install Theos first}"
+export THEOS="${THEOS:-$HOME/theos}"
+[ -d "$THEOS" ] || { echo "THEOS ($THEOS) not found - install Theos first" >&2; exit 1; }
 
 make clean
 make FINALPACKAGE=1
 
-app=$(find .theos -type d -name 'HelloPad.app' | head -n1)
-[ -n "$app" ] || { echo "HelloPad.app not found under .theos" >&2; exit 1; }
+# The finished bundle. (.theos/obj/armv7/HelloPad.app is only a per-arch intermediate with no Info.plist.)
+app=.theos/obj/HelloPad.app
+[ -f "$app/Info.plist" ] || { echo "$app/Info.plist not found" >&2; exit 1; }
 
 # The check this whole test is about: the binary must be armv7 and target iOS 9.
 file "$app/HelloPad"
