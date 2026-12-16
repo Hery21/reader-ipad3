@@ -3,6 +3,8 @@
 
 void RDTestRegister(const char *name, void (*body)(void));
 void RDTestFail(const char *file, int line, NSString *message);
+/// A value's description, shortened so a failing comparison of big data stays readable.
+NSString *RDTestDescribe(id value);
 
 #define RDTest(name)                                                                               \
     static void name(void);                                                                        \
@@ -30,5 +32,6 @@ void RDTestFail(const char *file, int line, NSString *message);
         id e_ = (expected), a_ = (actual);                                                         \
         if (e_ != a_ && ![e_ isEqual:a_])                                                          \
             RDTestFail(__FILE__, __LINE__,                                                         \
-                       [NSString stringWithFormat:@"expected %@, got %@", e_, a_]);                \
+                       [NSString stringWithFormat:@"expected %@, got %@", RDTestDescribe(e_),      \
+                                                  RDTestDescribe(a_)]);                            \
     } while (0)

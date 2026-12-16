@@ -24,6 +24,14 @@ void RDTestFail(const char *file, int line, NSString *message) {
     fprintf(stderr, "  %s:%d: %s\n", file, line, message.UTF8String);
 }
 
+NSString *RDTestDescribe(id value) {
+    NSString *text = [value description];
+    return text.length > 120
+               ? [NSString stringWithFormat:@"%@... (%lu chars)", [text substringToIndex:120],
+                                            (unsigned long)text.length]
+               : text;
+}
+
 int main(void) {
     int failed = 0;
     for (int i = 0; i < testCount; i++) {
