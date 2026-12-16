@@ -492,6 +492,7 @@ static NSString *JSLiteral(NSString *string) {
 // and returns.
 
 - (void)resetSnapshots {
+    [self cancelPrewarm]; // also undoes a jump to a neighbouring page that is already under way
     [self.prewarmTimer invalidate];
     self.prewarmTimer = nil;
     [self.overlayTimer invalidate];
