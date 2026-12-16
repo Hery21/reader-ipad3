@@ -28,7 +28,8 @@
       s.webkitColumnWidth = (W - 2 * PAD) + 'px'; s.webkitColumnGap = (2 * PAD) + 'px';
       s.webkitColumnFill = 'auto';
       // scrollWidth was unreliable on iOS 9; the last character's position is not.
-      var len = root.textContent.length, last = Anchor.rangeFor(root, len - 1, len);
+      // Trailing whitespace is collapsed and has no position, so measure the last visible character.
+      var len = root.textContent.replace(/\s+$/, '').length, last = Anchor.rangeFor(root, len - 1, len);
       pages = Math.floor((last.getBoundingClientRect().left + window.pageXOffset) / W) + 1;
     }
     window.scrollTo(0, 0);
