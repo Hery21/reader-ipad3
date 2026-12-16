@@ -1,0 +1,127 @@
+// Throwaway spike app for design.md section 5. Not shipped, not unit tested: it exists to answer
+// "does this work on the iPad 3?" for paged layout, the selection menu and re-anchoring.
+#import <UIKit/UIKit.h>
+
+@interface SpikeWebView : UIWebView
+@property(nonatomic, copy) void (^onMenu)(NSString *action);
+@end
+
+@implementation SpikeWebView
+- (BOOL)hasSelection {
+    return [self stringByEvaluatingJavaScriptFromString:@"String(window.getSelection())"].length > 0;
+}
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+    BOOL ours = action == @selector(spikeHighlight:) || action == @selector(spikeNote:);
+    BOOL can = ours ? [self hasSelection] : [super canPerformAction:action withSender:sender];
+    NSLog(@"SPIKE menu %@ %@ -> %d", ours ? @"ours" : @"system", NSStringFromSelector(action), can);
+    return can;
+}
+- (void)spikeHighlight:(id)sender { self.onMenu(@"highlight"); }
+- (void)spikeNote:(id)sender { self.onMenu(@"note"); }
+@end
+
+@interface SpikeController : UIViewController <UIWebViewDelegate>
+@property(nonatomic, strong) UIToolbar *bar;
+@property(nonatomic, strong) SpikeWebView *web;
+@property(nonatomic, strong) UILabel *status;
+@end
+
+@implementation SpikeController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor whiteColor];
+    self.bar = [UIToolbar new];
+    UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
+    NSArray *titles = @[ @"Scroll", @"Paged", @"A-", @"A+", @"Turn test" ];
+    NSArray *actions = @[ @"scroll", @"paged", @"smaller", @"larger", @"turns" ];
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithTitle:titles[i] style:UIBarButtonItemStylePlain target:self action:NSSelectorFromString([actions[i] stringByAppendingString:@"Tapped"])];
+        [items addObjectsFromArray:@[ b, flex ]];
+    }
+    self.bar.items = items;
+    [self.view addSubview:self.bar];
+
+    self.web = [SpikeWebView new];
+    self.web.delegate = self;
+    self.web.scalesPageToFit = NO;
+    self.web.scrollView.bounces = NO;
+    __weak SpikeController *weakSelf = self;
+    self.web.onMenu = ^(NSString *action) {
+        SpikeController *s = weakSelf;
+        NSLog(@"SPIKE menu tapped: %@", action);
+        if ([action isEqualToString:@"highlight"]) {
+            [s js:@"Spike.highlightSelection()"];
+        } else {
+            NSString *sel = [s js:@"Spike.selection()"];
+            [s say:[@"note on " stringByAppendingString:sel ?: @"(none)"]];
+            [s js:@"Spike.highlightSelection()"];
+        }
+    };
+    [self.view addSubview:self.web];
+
+    self.status = [UILabel new];
+    self.status.numberOfLines = 0;
+    self.status.font = [UIFont fontWithName:@"Courier" size:12];
+    self.status.textColor = [UIColor whiteColor];
+    self.status.backgroundColor = [UIColor colorWithWhite:0.1 alpha:1];
+    self.status.text = @"loading...";
+    [self.view addSubview:self.status];
+
+    [UIMenuController sharedMenuController].menuItems = @[
+        [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(spikeHighlight:)],
+        [[UIMenuItem alloc] initWithTitle:@"Note" action:@selector(spikeNote:)],
+    ];
+    NSURL *url = [[NSBundle mainBundle] URLForResource:@"chapter" withExtension:@"html"];
+    [self.web loadRequest:[NSURLRequest requestWithURL:url]];
+}
+
+- (void)viewDidLayoutSubviews {
+    CGRect b = self.view.bounds;
+    CGFloat top = 20, statusH = 120;
+    self.bar.frame = CGRectMake(0, top, b.size.width, 44);
+    self.web.frame = CGRectMake(0, top + 44, b.size.width, b.size.height - top - 44 - statusH);
+    self.status.frame = CGRectMake(0, b.size.height - statusH, b.size.width, statusH);
+}
+
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)c {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:c];
+    [c animateAlongsideTransition:nil completion:^(id ctx) { [self js:@"Spike.rotated()"]; }];
+}
+
+- (NSString *)js:(NSString *)code { return [self.web stringByEvaluatingJavaScriptFromString:code]; }
+- (void)say:(NSString *)text { NSLog(@"SPIKE %@", text); self.status.text = text; }
+
+- (void)scrollTapped { self.web.scrollView.scrollEnabled = YES; [self js:@"Spike.setMode('scroll')"]; }
+- (void)pagedTapped { self.web.scrollView.scrollEnabled = NO; [self js:@"Spike.setMode('paged')"]; }
+- (void)smallerTapped { [self js:@"Spike.setFont(-2)"]; }
+- (void)largerTapped { [self js:@"Spike.setFont(2)"]; }
+- (void)turnsTapped { [self js:@"Spike.turnTest()"]; }
+
+- (BOOL)webView:(UIWebView *)w shouldStartLoadWithRequest:(NSURLRequest *)r navigationType:(UIWebViewNavigationType)t {
+    if ([r.URL.scheme isEqualToString:@"spike"]) {
+        [self say:[r.URL.query stringByRemovingPercentEncoding] ?: @""];
+        return NO;
+    }
+    return YES;
+}
+- (void)webViewDidFinishLoad:(UIWebView *)w { [self say:@"chapter loaded"]; }
+@end
+
+@interface SpikeAppDelegate : UIResponder <UIApplicationDelegate>
+@property(nonatomic, strong) UIWindow *window;
+@end
+@implementation SpikeAppDelegate
+- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)opts {
+    self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    self.window.rootViewController = [SpikeController new];
+    [self.window makeKeyAndVisible];
+    return YES;
+}
+@end
+
+int main(int argc, char *argv[]) {
+    @autoreleasepool {
+        return UIApplicationMain(argc, argv, nil, NSStringFromClass([SpikeAppDelegate class]));
+    }
+}
