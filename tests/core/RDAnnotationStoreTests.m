@@ -1,5 +1,6 @@
 #import "RDAnnotationStore.h"
 #import "RDTest.h"
+#import <unistd.h>
 
 static RDHighlight *Add(RDAnnotationStore *store, NSUInteger spine, NSUInteger start,
                         NSUInteger end) {
@@ -437,4 +438,209 @@ RDTest(loadingSortsBookmarksAndPinsIntoReadingOrder) {
     RDAnnotationStore *store = [RDAnnotationStore storeFromDictionary:form error:NULL];
     RDAssertEqualObjects(@"b1", [[store.bookmarks objectAtIndex:0] identifier]);
     RDAssertEqualObjects(@"p1", [[store.pins objectAtIndex:0] identifier]);
+}
+
+// ---- saving and loading files ----
+
+static int gDirectoryCounter = 0;
+
+static NSString *TemporaryDirectory(void) {
+    NSString *path = [NSTemporaryDirectory()
+        stringByAppendingPathComponent:[NSString stringWithFormat:@"rd-annotations-%d-%d", getpid(),
+                                                                  gDirectoryCounter++]];
+    [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+    [[NSFileManager defaultManager] createDirectoryAtPath:path
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:NULL];
+    return path;
+}
+
+static NSData *Bytes(NSString *string) {
+    return [string dataUsingEncoding:NSUTF8StringEncoding];
+}
+
+static BOOL Exists(NSString *path) {
+    return [[NSFileManager defaultManager] fileExistsAtPath:path];
+}
+
+RDTest(aMissingFileGivesAnEmptyStoreForThatPath) {
+    NSString *path = [TemporaryDirectory() stringByAppendingPathComponent:@"book.json"];
+    NSError *error = nil;
+    RDAnnotationStore *store = [RDAnnotationStore storeAtPath:path error:&error];
+    RDAssertTrue(store != nil);
+    RDAssertTrue(error == nil);
+    RDAssertEqualObjects(path, store.path);
+    RDAssertEqualInt(0, store.highlights.count);
+    RDAssertTrue(!store.wasRecovered);
+    RDAssertTrue(!store.hasUnsavedChanges);
+    RDAssertTrue(!Exists(path)); // loading does not create the file
+}
+
+RDTest(savedAnnotationsComeBackFromTheFile) {
+    NSString *path = [TemporaryDirectory() stringByAppendingPathComponent:@"book.json"];
+    RDAnnotationStore *store = [RDAnnotationStore storeAtPath:path error:NULL];
+    RDHighlight *highlight = [store addHighlightInSpine:2
+                                                  start:10
+                                                    end:40
+                                                  quote:@"café 日本"
+                                             colorIndex:3];
+    [store setNote:@"a note\nwith \"quotes\"" forHighlightWithIdentifier:highlight.identifier];
+    [store addBookmarkAtLocation:[RDLocation locationWithSpineIndex:1 offset:8] label:@"mark"];
+    [store addPinOnPage:6 x:0.125 y:0.875 text:@"pin"];
+    [store setPosition:[RDLocation locationWithSpineIndex:2 offset:33]];
+    NSError *error = nil;
+    RDAssertTrue([store save:&error]);
+    RDAssertTrue(error == nil);
+
+    RDAnnotationStore *reloaded = [RDAnnotationStore storeAtPath:path error:NULL];
+    RDAssertTrue(!reloaded.wasRecovered);
+    RDHighlight *restored = [reloaded.highlights objectAtIndex:0];
+    RDAssertEqualObjects(highlight.identifier, restored.identifier);
+    RDAssertEqualObjects(@"café 日本", restored.quote);
+    RDAssertEqualObjects(@"a note\nwith \"quotes\"", restored.note);
+    RDAssertEqualInt(3, restored.colorIndex);
+    RDAssertEqualObjects(@"mark", [[reloaded.bookmarks objectAtIndex:0] label]);
+    RDAssertTrue([[reloaded.pins objectAtIndex:0] x] == 0.125);
+    RDAssertEqualObjects([RDLocation locationWithSpineIndex:2 offset:33], reloaded.position);
+    RDAssertTrue(!reloaded.hasUnsavedChanges);
+}
+
+RDTest(thefileIsPlainJSON) {
+    NSString *path = [TemporaryDirectory() stringByAppendingPathComponent:@"book.json"];
+    RDAnnotationStore *store = [RDAnnotationStore storeAtPath:path error:NULL];
+    [store addHighlightInSpine:0 start:1 end:2 quote:@"x" colorIndex:0];
+    [store save:NULL];
+    id parsed = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:path]
+                                                options:0
+                                                  error:NULL];
+    RDAssertTrue([parsed isKindOfClass:[NSDictionary class]]);
+    RDAssertEqualObjects([NSNumber numberWithInt:1], [parsed objectForKey:@"version"]);
+}
+
+RDTest(changesAreTrackedUntilSaved) {
+    NSString *path = [TemporaryDirectory() stringByAppendingPathComponent:@"book.json"];
+    RDAnnotationStore *store = [RDAnnotationStore storeAtPath:path error:NULL];
+    RDAssertTrue(!store.hasUnsavedChanges);
+    RDHighlight *highlight = [store addHighlightInSpine:0 start:1 end:5 quote:@"x" colorIndex:0];
+    RDAssertTrue(store.hasUnsavedChanges);
+    [store save:NULL];
+    RDAssertTrue(!store.hasUnsavedChanges);
+    [store setPosition:[RDLocation locationWithSpineIndex:0 offset:3]];
+    RDAssertTrue(store.hasUnsavedChanges);
+    [store save:NULL];
+    [store setNote:@"n" forHighlightWithIdentifier:highlight.identifier];
+    RDAssertTrue(store.hasUnsavedChanges);
+    [store save:NULL];
+    [store removeHighlightWithIdentifier:highlight.identifier];
+    RDAssertTrue(store.hasUnsavedChanges);
+}
+
+RDTest(savingWithoutChangesLeavesTheFileAlone) {
+    NSString *path = [TemporaryDirectory() stringByAppendingPathComponent:@"book.json"];
+    RDAnnotationStore *store = [RDAnnotationStore storeAtPath:path error:NULL];
+    [store addHighlightInSpine:0 start:1 end:5 quote:@"x" colorIndex:0];
+    [store save:NULL];
+    [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+    RDAssertTrue([store save:NULL]); // nothing changed, so nothing is written
+    RDAssertTrue(!Exists(path));
+}
+
+RDTest(savingCreatesMissingFolders) {
+    NSString *path = [[TemporaryDirectory() stringByAppendingPathComponent:@"Annotations/deep"]
+        stringByAppendingPathComponent:@"book.json"];
+    RDAnnotationStore *store = [RDAnnotationStore storeAtPath:path error:NULL];
+    [store setPosition:[RDLocation locationWithSpineIndex:0 offset:1]];
+    RDAssertTrue([store save:NULL]);
+    RDAssertTrue(Exists(path));
+}
+
+RDTest(aFailedSaveReportsAnErrorAndKeepsTheChangesUnsaved) {
+    NSString *directory = TemporaryDirectory();
+    NSString *blocker = [directory stringByAppendingPathComponent:@"file"];
+    [Bytes(@"i am a file, not a folder") writeToFile:blocker atomically:YES];
+    RDAnnotationStore *store =
+        [RDAnnotationStore storeAtPath:[blocker stringByAppendingPathComponent:@"book.json"]
+                                 error:NULL];
+    [store addHighlightInSpine:0 start:1 end:5 quote:@"x" colorIndex:0];
+    NSError *error = nil;
+    RDAssertTrue(![store save:&error]);
+    RDAssertEqualInt(RDAnnotationErrorIO, error.code);
+    RDAssertTrue(store.hasUnsavedChanges);
+}
+
+RDTest(aStoreWithoutAPathCannotBeSaved) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    [store addHighlightInSpine:0 start:1 end:5 quote:@"x" colorIndex:0];
+    NSError *error = nil;
+    RDAssertTrue(![store save:&error]);
+    RDAssertEqualInt(RDAnnotationErrorIO, error.code);
+}
+
+RDTest(aCorruptFileIsMovedAsideAndTheStoreStartsEmpty) {
+    NSString *directory = TemporaryDirectory();
+    NSString *path = [directory stringByAppendingPathComponent:@"book.json"];
+    NSData *garbage = Bytes(@"{ this is not json at all");
+    [garbage writeToFile:path atomically:YES];
+    NSError *error = nil;
+    RDAnnotationStore *store = [RDAnnotationStore storeAtPath:path error:&error];
+    RDAssertTrue(store != nil);
+    RDAssertTrue(store.wasRecovered);
+    RDAssertEqualInt(0, store.highlights.count);
+    RDAssertTrue(!Exists(path));
+    RDAssertEqualObjects(garbage,
+                         [NSData dataWithContentsOfFile:[path stringByAppendingString:@".bad"]]);
+}
+
+RDTest(aFileWithMalformedContentIsAlsoMovedAside) {
+    NSString *path = [TemporaryDirectory() stringByAppendingPathComponent:@"book.json"];
+    NSData *wrong = Bytes(@"{\"version\":1,\"highlights\":[{\"id\":\"h\"}]}");
+    [wrong writeToFile:path atomically:YES];
+    RDAnnotationStore *store = [RDAnnotationStore storeAtPath:path error:NULL];
+    RDAssertTrue(store.wasRecovered);
+    RDAssertEqualObjects(wrong,
+                         [NSData dataWithContentsOfFile:[path stringByAppendingString:@".bad"]]);
+    // Saving afterwards writes a fresh, valid file and leaves the quarantined one alone.
+    [store addHighlightInSpine:0 start:1 end:5 quote:@"x" colorIndex:0];
+    RDAssertTrue([store save:NULL]);
+    RDAssertTrue(![RDAnnotationStore storeAtPath:path error:NULL].wasRecovered);
+    RDAssertEqualObjects(wrong,
+                         [NSData dataWithContentsOfFile:[path stringByAppendingString:@".bad"]]);
+}
+
+RDTest(aLaterCorruptionReplacesTheEarlierQuarantinedCopy) {
+    NSString *path = [TemporaryDirectory() stringByAppendingPathComponent:@"book.json"];
+    [Bytes(@"first bad") writeToFile:path atomically:YES];
+    [RDAnnotationStore storeAtPath:path error:NULL];
+    [Bytes(@"second bad") writeToFile:path atomically:YES];
+    RDAssertTrue([RDAnnotationStore storeAtPath:path error:NULL].wasRecovered);
+    RDAssertEqualObjects(Bytes(@"second bad"),
+                         [NSData dataWithContentsOfFile:[path stringByAppendingString:@".bad"]]);
+}
+
+RDTest(aFileFromANewerAppIsNeverTouched) {
+    NSString *path = [TemporaryDirectory() stringByAppendingPathComponent:@"book.json"];
+    NSData *future = Bytes(@"{\"version\":99,\"highlights\":[],\"somethingNew\":true}");
+    [future writeToFile:path atomically:YES];
+    NSError *error = nil;
+    RDAssertTrue([RDAnnotationStore storeAtPath:path error:&error] == nil);
+    RDAssertEqualInt(RDAnnotationErrorUnsupportedVersion, error.code);
+    RDAssertEqualObjects(future, [NSData dataWithContentsOfFile:path]);
+    RDAssertTrue(!Exists([path stringByAppendingString:@".bad"]));
+}
+
+RDTest(aPathThatCannotBeReadIsAnErrorNotACorruptFile) {
+    NSString *path = [TemporaryDirectory() stringByAppendingPathComponent:@"book.json"];
+    [[NSFileManager defaultManager]
+              createDirectoryAtPath:path
+        withIntermediateDirectories:YES
+                         attributes:nil
+                              error:NULL]; // a folder where the file should be
+    NSError *error = nil;
+    RDAssertTrue([RDAnnotationStore storeAtPath:path error:&error] == nil);
+    RDAssertEqualInt(RDAnnotationErrorIO, error.code);
+    BOOL isDirectory = NO;
+    RDAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory] &&
+                 isDirectory);
+    RDAssertTrue(!Exists([path stringByAppendingString:@".bad"]));
 }

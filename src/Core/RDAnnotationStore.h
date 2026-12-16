@@ -82,6 +82,9 @@ extern const NSUInteger RDHighlightColorCount;
     NSMutableArray *_bookmarks;
     NSMutableArray *_pins;
     RDLocation *_position;
+    NSString *_path;
+    BOOL _wasRecovered;
+    NSDictionary *_savedForm; // what is on disk (or was loaded), to tell whether anything changed
 }
 
 /// A store with nothing in it and nowhere to save.
@@ -94,6 +97,25 @@ extern const NSUInteger RDHighlightColorCount;
                                               error:(NSError **)error;
 
 - (NSDictionary *)dictionaryRepresentation;
+
+/// Loads the store kept in the JSON file at `path`.
+/// - No file yet: an empty store that will save to `path` (nothing is written until -save:).
+/// - A file that is not a valid annotations file: it is moved to `path` + ".bad" (replacing an
+/// older copy),
+///   and the store starts empty with `wasRecovered` set. The original bytes are never overwritten.
+/// - A file written by a newer app: nil with RDAnnotationErrorUnsupportedVersion, and the file is
+/// left untouched.
++ (nullable RDAnnotationStore *)storeAtPath:(NSString *)path error:(NSError **)error;
+
+/// Where -save: writes, or nil for a store made with +emptyStore.
+@property (nonatomic, readonly, nullable) NSString *path;
+/// True if the file at `path` was corrupt and has been set aside as ".bad".
+@property (nonatomic, readonly) BOOL wasRecovered;
+@property (nonatomic, readonly) BOOL hasUnsavedChanges;
+
+/// Writes the file atomically (creating folders as needed). Does nothing if nothing changed. On
+/// failure the changes stay unsaved.
+- (BOOL)save:(NSError **)error;
 
 /// In reading order (chapter, then start).
 @property (nonatomic, readonly) NSArray<RDHighlight *> *highlights;

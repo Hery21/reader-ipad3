@@ -349,6 +349,8 @@ static NSComparisonResult ComparePins(RDPin *a, RDPin *b, void *context) {
 @implementation RDAnnotationStore
 
 @synthesize position = _position;
+@synthesize path = _path;
+@synthesize wasRecovered = _wasRecovered;
 
 + (instancetype)emptyStore {
     RDAnnotationStore *store = [[RDAnnotationStore alloc] init];
@@ -421,6 +423,81 @@ static BOOL LoadRecords(NSDictionary *dictionary, NSString *key, NSMutableArray 
     [store->_bookmarks sortUsingFunction:CompareBookmarks context:NULL];
     [store->_pins sortUsingFunction:ComparePins context:NULL];
     return store;
+}
+
++ (RDAnnotationStore *)storeAtPath:(NSString *)path error:(NSError **)error {
+    NSFileManager *files = [NSFileManager defaultManager];
+    RDAnnotationStore *store = nil;
+    if (![files fileExistsAtPath:path]) {
+        store = [self emptyStore];
+    } else {
+        NSData *data = [NSData dataWithContentsOfFile:path];
+        if (!data) {
+            if (error)
+                *error = StoreError(RDAnnotationErrorIO,
+                                    [NSString stringWithFormat:@"Could not read %@", path]);
+            return nil;
+        }
+        id object = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+        NSError *parseError = nil;
+        store = [self storeFromDictionary:object error:&parseError];
+        if (!store && parseError.code == RDAnnotationErrorUnsupportedVersion) {
+            if (error)
+                *error = parseError;
+            return nil;
+        }
+        if (!store) {
+            // Never overwrite what we could not read: set it aside first.
+            NSString *aside = [path stringByAppendingString:@".bad"];
+            [files removeItemAtPath:aside error:NULL];
+            if (![files moveItemAtPath:path toPath:aside error:NULL]) {
+                if (error)
+                    *error = StoreError(
+                        RDAnnotationErrorIO,
+                        [NSString
+                            stringWithFormat:@"Could not set aside the unreadable file %@", path]);
+                return nil;
+            }
+            store = [self emptyStore];
+            store->_wasRecovered = YES;
+        }
+    }
+    store->_path = [path copy];
+    store->_savedForm = [[store dictionaryRepresentation] copy];
+    return store;
+}
+
+- (BOOL)hasUnsavedChanges {
+    return _savedForm != nil && ![_savedForm isEqualToDictionary:[self dictionaryRepresentation]];
+}
+
+- (BOOL)save:(NSError **)error {
+    if (!_path) {
+        if (error)
+            *error = StoreError(RDAnnotationErrorIO, @"This store has no file to save to");
+        return NO;
+    }
+    if (!self.hasUnsavedChanges)
+        return YES;
+    NSDictionary *form = [self dictionaryRepresentation];
+    NSData *data = [NSJSONSerialization dataWithJSONObject:form
+                                                   options:NSJSONWritingPrettyPrinted
+                                                     error:NULL];
+    BOOL written = data != nil &&
+                   [[NSFileManager defaultManager]
+                             createDirectoryAtPath:[_path stringByDeletingLastPathComponent]
+                       withIntermediateDirectories:YES
+                                        attributes:nil
+                                             error:NULL] &&
+                   [data writeToFile:_path atomically:YES];
+    if (!written) {
+        if (error)
+            *error = StoreError(RDAnnotationErrorIO,
+                                [NSString stringWithFormat:@"Could not write %@", _path]);
+        return NO;
+    }
+    _savedForm = [form copy];
+    return YES;
 }
 
 - (NSDictionary *)dictionaryRepresentation {
