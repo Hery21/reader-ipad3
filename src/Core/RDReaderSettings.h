@@ -1,0 +1,88 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// One of the colour presets for the page: text and paper together, as "#rrggbb".
+@interface RDReaderTheme : NSObject {
+  @private
+    NSString *_name;
+    NSString *_background;
+    NSString *_text;
+    NSString *_link;
+}
+- (instancetype)initWithName:(NSString *)name
+                  background:(NSString *)background
+                        text:(NSString *)text
+                        link:(NSString *)link;
+@property (nonatomic, readonly) NSString *name;
+@property (nonatomic, readonly) NSString *background;
+@property (nonatomic, readonly) NSString *text;
+@property (nonatomic, readonly) NSString *link;
+@end
+
+/// A choice of typeface. The first, "Original", leaves the book's own fonts alone.
+@interface RDReaderFont : NSObject {
+  @private
+    NSString *_name;
+    NSString *_cssFamily;
+}
+- (instancetype)initWithName:(NSString *)name cssFamily:(nullable NSString *)cssFamily;
+@property (nonatomic, readonly) NSString *name;
+/// The CSS `font-family` value, or nil for Original.
+@property (nonatomic, readonly, nullable) NSString *cssFamily;
+@end
+
+/// How the reader looks: theme, font, size, spacing and margins, scroll or paged, and brightness.
+/// Every value is kept in range, so a bad saved value can never produce an unreadable page.
+@interface RDReaderSettings : NSObject {
+  @private
+    NSUInteger _themeIndex;
+    NSUInteger _fontIndex;
+    double _fontSize;
+    double _lineSpacing;
+    double _margin;
+    BOOL _paged;
+    double _brightness;
+}
+
+/// Six presets: White, Sepia, Gray, Dark, Black, Night.
++ (NSArray<RDReaderTheme *> *)themes;
++ (NSArray<RDReaderFont *> *)fonts;
+
++ (RDReaderSettings *)defaultSettings;
+/// Reads what -dictionaryRepresentation wrote. Anything missing or of the wrong type takes its
+/// default; numbers out of range are clamped.
++ (RDReaderSettings *)settingsFromDictionary:(nullable NSDictionary *)dictionary;
+- (NSDictionary *)dictionaryRepresentation;
+
+@property (nonatomic, readonly) NSUInteger themeIndex;
+@property (nonatomic, readonly) NSUInteger fontIndex;
+/// Points (CSS px), 12...44.
+@property (nonatomic, readonly) double fontSize;
+/// A multiple of the font size, 1.2...2.0.
+@property (nonatomic, readonly) double lineSpacing;
+/// Space left and right of the text in px, 0...120.
+@property (nonatomic, readonly) double margin;
+/// Horizontal pages (YES) or one long scroll (NO).
+@property (nonatomic, readonly) BOOL paged;
+/// 0...1, or a negative number to leave the system brightness alone.
+@property (nonatomic, readonly) double brightness;
+
+- (void)setThemeIndex:(NSUInteger)themeIndex
+            fontIndex:(NSUInteger)fontIndex
+             fontSize:(double)fontSize
+          lineSpacing:(double)lineSpacing
+               margin:(double)margin
+                paged:(BOOL)paged
+           brightness:(double)brightness;
+
+- (RDReaderTheme *)theme;
+- (RDReaderFont *)font;
+
+/// The stylesheet to apply to a chapter: colours, size, line spacing, margins, and images kept
+/// inside the page.
+- (NSString *)css;
+
+@end
+
+NS_ASSUME_NONNULL_END
