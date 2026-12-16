@@ -32,6 +32,25 @@
     return remaining === 0 && offset > 0 ? lastTextEnd(root) : null;
   };
 
+  // A Range covering [start, end) of the text, or null if either end is outside it.
+  Anchor.rangeFor = function (root, start, end) {
+    if (end < start) return null;
+    var from = Anchor.positionAt(root, start);
+    var to = Anchor.positionAt(root, end, true);
+    if (!from || !to) return null;
+    var range = root.ownerDocument.createRange();
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset);
+    return range;
+  };
+
+  Anchor.offsetsOf = function (root, range) {
+    return {
+      start: Anchor.offsetOf(root, range.startContainer, range.startOffset),
+      end: Anchor.offsetOf(root, range.endContainer, range.endOffset)
+    };
+  };
+
   function lastTextEnd(root) {
     var walker = root.ownerDocument.createTreeWalker(root, 4);
     var last = null;

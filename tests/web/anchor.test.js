@@ -52,3 +52,26 @@ test('positionAt rejects an offset outside the text', () => {
   assert.equal(Anchor.positionAt(body, 3), null);
   assert.equal(Anchor.positionAt(body, -1), null);
 });
+
+test('rangeFor and offsetsOf convert between offsets and a DOM Range', () => {
+  const body = bodyFrom('<p>Hello <em>big</em> world</p>');
+  const range = Anchor.rangeFor(body, 4, 9);
+  assert.equal(range.toString(), 'o big');
+  assert.deepEqual(Anchor.offsetsOf(body, range), { start: 4, end: 9 });
+});
+
+test('rangeFor returns null when either end is outside the text', () => {
+  const body = bodyFrom('<p>Hi</p>');
+  assert.equal(Anchor.rangeFor(body, 0, 5), null);
+  assert.equal(Anchor.rangeFor(body, 2, 1), null);
+});
+
+test('offsets stay valid after text inside one node is wrapped in a highlight element', () => {
+  const body = bodyFrom('<p>Hello <em>big</em> world</p>');
+  const mark = body.ownerDocument.createElement('span');
+  Anchor.rangeFor(body, 2, 4).surroundContents(mark); // "ll" inside the first text node
+  assert.equal(body.textContent, 'Hello big world');
+  assert.equal(Anchor.rangeFor(body, 2, 4).toString(), 'll');
+  assert.equal(Anchor.rangeFor(body, 4, 9).toString(), 'o big');
+  assert.equal(Anchor.positionAt(body, 12).node, body.querySelector('p').lastChild);
+});
