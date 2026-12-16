@@ -91,3 +91,21 @@ test('the web view counts as resized when it is within a pixel of the wanted siz
   assert.equal(Layout.sizeMatches(1030, 768, 1024, 768), false); // close is not the same size
   assert.equal(Layout.sizeMatches(1024, 768, 0, 0), true); // no size asked for: nothing to wait for
 });
+
+test('in paged mode an image can never be taller or wider than the page', () => {
+  const css = Layout.imageFitCSS(672, 908);
+  assert.match(css, /body\.rd-paged img/);
+  assert.match(css, /max-width: 672px !important/);
+  assert.match(css, /max-height: 908px !important/);
+});
+
+test('the image rule rounds the page size down so it always fits', () => {
+  const css = Layout.imageFitCSS(671.6, 907.9);
+  assert.match(css, /max-width: 671px/);
+  assert.match(css, /max-height: 907px/);
+});
+
+test('the image rule is harmless for a page too small to measure', () => {
+  assert.equal(Layout.imageFitCSS(0, 0), '');
+  assert.equal(Layout.imageFitCSS(-5, 300), '');
+});

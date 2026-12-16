@@ -56,6 +56,16 @@
     return Math.abs(width - wantWidth) <= 1 && Math.abs(height - wantHeight) <= 1;
   };
 
+  // A page is a column of fixed height. An image taller than that (a cover styled `height: 98%`, which has nothing
+  // definite to be 98% of) would spill below it and make the whole page scroll sideways *and* up and down.
+  // Sizes are rounded down so a fitted image never rounds up past the edge. Empty when the page has no size yet.
+  Layout.imageFitCSS = function (bodyWidth, bodyHeight) {
+    if (!(bodyWidth > 0) || !(bodyHeight > 0)) return '';
+    return 'body.rd-paged img, body.rd-paged svg, body.rd-paged video { ' +
+      'max-width: ' + Math.floor(bodyWidth) + 'px !important; ' +
+      'max-height: ' + Math.floor(bodyHeight) + 'px !important; }';
+  };
+
   Layout.chapterPage = function (screen) { return Math.max(0, screen - 1); };
   Layout.screenForChapterPage = function (page) { return page + 1; };
   Layout.chapterPageCount = function (screens) { return Math.max(1, screens - 2); };
