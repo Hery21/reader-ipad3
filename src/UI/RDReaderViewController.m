@@ -55,6 +55,11 @@ static NSString *JSLiteral(NSString *string) {
 @property (nonatomic)
     NSInteger prewarmStep; // 0 = next page not yet warmed, 1 = previous page, 2 = done
 @property (nonatomic) NSInteger prewarmScreen; // the screen being read when warming began
+@property (nonatomic, strong)
+    NSCache *snapshots; // screen number -> picture of that page, for the current layout
+@property (nonatomic, strong)
+    NSMutableDictionary *overlays; // screen number -> picture view laid over the live page
+@property (nonatomic, strong) NSTimer *overlayTimer;
 @end
 
 @implementation RDReaderViewController
@@ -196,6 +201,7 @@ static NSString *JSLiteral(NSString *string) {
 
 - (void)dealloc {
     [self.prewarmTimer invalidate];
+    [self.overlayTimer invalidate];
     [self.saveTimer invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     self.webView.delegate = nil;
@@ -236,6 +242,7 @@ static NSString *JSLiteral(NSString *string) {
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
     if (!self.opened)
         return;
+    [self resetSnapshots];
     self.webView.alpha = 0; // no half-laid-out page while turning
     self.webView.frame = CGRectMake(
         0, 0, size.width, size.height); // resize now, so the page can lay out at the new size
@@ -280,6 +287,7 @@ static NSString *JSLiteral(NSString *string) {
     self.chapterIndex = index;
     self.currentOffset = offset;
     self.generation++;
+    [self resetSnapshots];
     self.pendingStart = @{
         @"offset" : [NSNumber numberWithUnsignedInteger:offset],
         @"atEnd" : [NSNumber numberWithBool:atEnd]
@@ -309,6 +317,7 @@ static NSString *JSLiteral(NSString *string) {
 - (void)relayout {
     if (!self.opened || self.pendingStart)
         return;
+    [self resetSnapshots];
     [self configureScrolling];
     [self js:[NSString stringWithFormat:@"Reader.relayout(%@)",
                                         JSONString([self pageConfigWithOffset:self.currentOffset
@@ -360,6 +369,7 @@ static NSString *JSLiteral(NSString *string) {
         self.screens = [info[@"screens"] integerValue];
         [self updateProgressLabel];
         [self scheduleSave];
+        [self refreshOverlays];
         [self schedulePrewarm];
     } else if ([kind isEqualToString:@"advance"]) {
         [self advance:[info[@"direction"] isEqualToString:@"next"] ? 1 : -1];
@@ -451,11 +461,80 @@ static NSString *JSLiteral(NSString *string) {
     [self presentViewController:navigation animated:YES completion:nil];
 }
 
-// ---- painting the neighbouring pages ahead of time ----
-// The iPad 3 paints a page only when it scrolls into view, which shows as a slow, blank page after
-// a swipe. Once the reader has rested on a page, jump the web view to the next (then the previous)
-// page and back, hidden behind a snapshot of the current one, so those pages are already painted
-// when the reader swipes to them.
+// ---- keeping pictures of the pages ----
+// The iPad 3 paints a page only when it scrolls into view and forgets it again, so every swipe
+// showed a blank page that filled in slowly. So the app keeps its own picture of each page it has
+// seen: once the reader has rested on a page, it briefly jumps to the next and previous pages
+// (hidden behind a snapshot of the current one) to let them paint, takes a picture of each, and
+// lays those pictures over the neighbouring pages. A swipe then shows the picture at once while the
+// live page finishes painting underneath.
+
+- (void)resetSnapshots {
+    [self.prewarmTimer invalidate];
+    self.prewarmTimer = nil;
+    [self.overlayTimer invalidate];
+    self.overlayTimer = nil;
+    for (UIView *overlay in self.overlays.allValues)
+        [overlay removeFromSuperview];
+    self.overlays = [NSMutableDictionary dictionary];
+    self.snapshots = [NSCache new];
+    self.snapshots.totalCostLimit = 64 * 1024 * 1024;
+}
+
+/// A picture of what the web view shows now, filed under `screen`.
+- (void)cacheScreen:(NSInteger)screen {
+    if (screen < 1 || screen > self.screens - 2 || [self.snapshots objectForKey:@(screen)])
+        return;
+    CGSize size = self.webView.bounds.size;
+    UIGraphicsBeginImageContextWithOptions(size, YES, 0);
+    [self.webView drawViewHierarchyInRect:CGRectMake(0, 0, size.width, size.height)
+                       afterScreenUpdates:NO];
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    CGFloat scale = image.scale;
+    [self.snapshots setObject:image
+                       forKey:@(screen)
+                         cost:(NSUInteger)(size.width * size.height * scale * scale * 4)];
+}
+
+/// Pictures over the pages either side of the current one, taken away again from the current one
+/// once it has had time to paint for real.
+- (void)refreshOverlays {
+    UIScrollView *scroll = self.webView.scrollView;
+    CGFloat width = scroll.bounds.size.width, height = scroll.bounds.size.height;
+    if (!self.settings.paged || self.pendingStart || width <= 0)
+        return;
+    NSInteger current = lround(scroll.contentOffset.x / width);
+    for (NSNumber *key in [self.overlays.allKeys copy]) {
+        if (labs(key.integerValue - current) > 1) {
+            [self.overlays[key] removeFromSuperview];
+            [self.overlays removeObjectForKey:key];
+        }
+    }
+    for (NSInteger screen = current - 1; screen <= current + 1; screen += 2) {
+        UIImage *image = [self.snapshots objectForKey:@(screen)];
+        if (!image || self.overlays[@(screen)])
+            continue;
+        UIImageView *picture = [[UIImageView alloc] initWithImage:image];
+        picture.frame = CGRectMake(screen * width, 0, width, height);
+        picture.userInteractionEnabled = NO; // taps and selection still reach the live page
+        [scroll addSubview:picture];
+        self.overlays[@(screen)] = picture;
+    }
+    [self.overlayTimer invalidate];
+    self.overlayTimer = [NSTimer scheduledTimerWithTimeInterval:0.7
+                                                         target:self
+                                                       selector:@selector(dropCurrentOverlay)
+                                                       userInfo:nil
+                                                        repeats:NO];
+}
+
+- (void)dropCurrentOverlay {
+    UIScrollView *scroll = self.webView.scrollView;
+    NSNumber *key = @(lround(scroll.contentOffset.x / MAX(1, scroll.bounds.size.width)));
+    [self.overlays[key] removeFromSuperview];
+    [self.overlays removeObjectForKey:key];
+}
 
 - (void)userTouchedPage:(UIPanGestureRecognizer *)pan {
     if (pan.state == UIGestureRecognizerStateBegan)
@@ -495,12 +574,15 @@ static NSString *JSLiteral(NSString *string) {
         self.pendingStart)
         return;
     NSInteger current = lround(scroll.contentOffset.x / width);
+    [self cacheScreen:current]; // the page being read is painted: keep a picture of it too
     NSInteger target = current + (self.prewarmStep == 0 ? 1 : -1);
-    if (target < 1 ||
-        target > self.screens - 2) { // the empty screens at each end of a chapter need no painting
+    if (target < 1 || target > self.screens - 2 ||
+        [self.snapshots objectForKey:@(target)]) { // an empty end screen, or already kept
         self.prewarmStep++;
         if (self.prewarmStep < 2)
             [self prewarmNeighbour];
+        else
+            [self refreshOverlays];
         return;
     }
     self.prewarmScreen = current;
@@ -514,11 +596,12 @@ static NSString *JSLiteral(NSString *string) {
                    dispatch_get_main_queue(), ^{
                        if (!self.prewarmCover)
                            return; // cancelled
+                       [self cacheScreen:target];
                        [scroll setContentOffset:CGPointMake(current * width, 0) animated:NO];
                        [self js:@"Reader.hold(false)"];
                        [self.prewarmCover removeFromSuperview];
                        self.prewarmCover = nil;
-                       NSLog(@"RD prewarmed screen %ld (from %ld) in %.0f ms", (long)target,
+                       NSLog(@"RD pictured screen %ld (from %ld) in %.0f ms", (long)target,
                              (long)current, (CACurrentMediaTime() - started) * 1000);
                        self.prewarmStep++;
                        if (self.prewarmStep < 2)
@@ -528,6 +611,8 @@ static NSString *JSLiteral(NSString *string) {
                                                               selector:@selector(prewarmNeighbour)
                                                               userInfo:nil
                                                                repeats:NO];
+                       else
+                           [self refreshOverlays];
                    });
 }
 
