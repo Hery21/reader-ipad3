@@ -33,6 +33,7 @@ The host build uses the Theos clang against GNUstep's gcc runtime (the only one 
 - Never keep an autoreleased object in a plain ivar. Assign through the property setter.
 - Objects created by `alloc`/`init` leak in host tests. That is accepted; the test process is short-lived.
 - Each test runs inside its own autorelease pool, which exposes dangling-pointer bugs.
+- The host's legacy runtime has **no ivars in class extensions or `@implementation`, and no automatic property synthesis**. Declare every instance variable in the public `@interface` under `@private`, and give each property an explicit `@synthesize name = _name;`. For private state, prefer a plain `@private` ivar assigned from a `copy` over a property.
 
 ### Conventions
 - **Objective-C:** ARC (the app; Core also follows the rules above), `NS_ASSUME_NONNULL_BEGIN/END`, class prefix `RD`, one class per file named after it, `@property` over ivars, lightweight generics on collections. Fallible methods return `nil` or `NO` with an `NSError **`. No force-unwrapping, no `@try`, no silent failures.
