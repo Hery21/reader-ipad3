@@ -6,6 +6,7 @@ include $(THEOS)/makefiles/common.mk
 APPLICATION_NAME = Reader
 Reader_FILES = $(wildcard src/UI/*.m src/Core/*.m)
 Reader_FRAMEWORKS = UIKit
+Reader_LIBRARIES = z
 Reader_CFLAGS = -fobjc-arc -Isrc/Core -Wall -Werror
 
 include $(THEOS_MAKE_PATH)/application.mk
