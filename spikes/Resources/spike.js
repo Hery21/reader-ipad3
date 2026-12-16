@@ -91,9 +91,16 @@
   }
 
   function relayout(label) {
+    var sel = window.getSelection();
+    var saved = sel.rangeCount && !sel.isCollapsed ? Anchor.offsetsOf(root, sel.getRangeAt(0)) : null;
     var before = firstVisibleOffset(), ms = layout();
     unwrapAll(); highlights.forEach(function (h) { wrap(h.start, h.end); });
     goToOffset(before);
+    if (saved) { // the native selection overlay does not reflow by itself
+      var again = Anchor.rangeFor(root, saved.start, saved.end);
+      sel.removeAllRanges();
+      if (again) sel.addRange(again);
+    }
     var after = firstVisibleOffset(), v = verify();
     post('result', { test: 'C ' + label, layoutMs: Math.round(ms), pages: pages,
       posBefore: before, posAfter: after, drift: Math.abs(after - before), highlights: v.ok + '/' + v.total, spans: v.spans, bad: v.bad });
@@ -136,7 +143,9 @@
     }
   };
 
-  document.addEventListener('click', function (e) {
+  // iOS only fires click for elements it thinks are clickable, and taps in the margin hit <html>.
+  document.documentElement.style.cursor = 'pointer';
+  document.documentElement.addEventListener('click', function (e) {
     if (mode === 'scroll' || !window.getSelection().isCollapsed) return;
     var x = e.clientX / pageWidth();
     if (mode === 'native') page = Math.round(window.pageXOffset / pageWidth());
