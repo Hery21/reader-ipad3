@@ -109,3 +109,26 @@ test('the image rule is harmless for a page too small to measure', () => {
   assert.equal(Layout.imageFitCSS(0, 0), '');
   assert.equal(Layout.imageFitCSS(-5, 300), '');
 });
+
+test('a chapter is at least three screens: before, one page, after', () => {
+  assert.equal(Layout.screenCount(0, 0, 768), 3); // nothing to measure: a cover that is only an image
+  assert.equal(Layout.screenCount(2, 2256, 768), 3); // the cover that was miscounted as two screens
+  assert.equal(Layout.screenCount(1, 0, 768), 3);
+});
+
+test('the strip width and the last character agree for a chapter with text', () => {
+  assert.equal(Layout.screenCount(15, 11472, 768), 15); // the width is a little under 15 whole screens
+  assert.equal(Layout.screenCount(4, 3024, 768), 4);
+  assert.equal(Layout.screenCount(15, 15312, 1024), 15); // landscape
+});
+
+test('when they disagree the larger count wins, so no screen is cut off', () => {
+  assert.equal(Layout.screenCount(5, 3000, 768), 5); // text says 5, width says 4
+  assert.equal(Layout.screenCount(3, 3800, 768), 5); // text says 3, width says 5 (an overflowing image)
+});
+
+test('a broken measurement still gives a usable count', () => {
+  assert.equal(Layout.screenCount(NaN, NaN, 768), 3);
+  assert.equal(Layout.screenCount(7, 5000, 0), 7); // no step: trust the text
+  assert.equal(Layout.screenCount(undefined, undefined, undefined), 3);
+});

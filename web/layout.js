@@ -25,6 +25,16 @@
     return Math.max(1, Math.floor((lastLeft + scrollX) / width) + 1);
   };
 
+  // How many screens the strip really has: the larger of what the last character says and what the strip's width
+  // says (the width is a little under a whole number of screens), and never fewer than three: the empty screen
+  // before, one page, the empty screen after. A chapter with no text, like a cover that is only an image, has no
+  // last character to go by, and counting it as two screens made the reader skip it.
+  Layout.screenCount = function (fromLastCharacter, stripWidth, width) {
+    var byText = isFinite(fromLastCharacter) ? fromLastCharacter : 0;
+    var byWidth = isFinite(stripWidth) && width > 0 ? Math.round(stripWidth / width) : 0;
+    return Math.max(3, byText, byWidth);
+  };
+
   Layout.pageAtX = function (x, width) {
     return Math.max(0, Math.floor(x / width));
   };
