@@ -196,6 +196,12 @@ static double Clamped(double value, double low, double high, double fallback) {
     return [[RDReaderSettings fonts] objectAtIndex:_fontIndex];
 }
 
+- (NSString *)layoutKey {
+    return [NSString stringWithFormat:@"t%luf%lus%gl%gm%gp%d", (unsigned long)_themeIndex,
+                                      (unsigned long)_fontIndex, _fontSize, _lineSpacing, _margin,
+                                      _paged ? 1 : 0];
+}
+
 - (NSString *)css {
     RDReaderTheme *theme = self.theme;
     NSString *family = self.font.cssFamily;

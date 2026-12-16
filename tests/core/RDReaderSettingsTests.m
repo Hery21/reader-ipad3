@@ -172,3 +172,52 @@ RDTest(aDamagedDictionaryGivesDefaultsForWhatIsWrong) {
     RDAssertTrue(restored.paged == defaults.paged);
     RDAssertTrue(restored.margin == 0); // out of range: clamped, not discarded
 }
+
+// ---- the layout fingerprint ----
+
+RDTest(theLayoutKeyChangesWithAnythingThatMovesTheText) {
+    RDReaderSettings *base = [RDReaderSettings defaultSettings];
+    NSString *key = [base layoutKey];
+    RDAssertTrue(key.length > 0);
+    RDAssertEqualObjects(key, [[RDReaderSettings defaultSettings] layoutKey]);
+    // Each of these changes the picture of every page, so each must change the key.
+    // theme, font, size, spacing, margin, paged
+    static const double changes[][6] = {
+        {2, 0, 20, 1.5, 48, 1}, {1, 3, 20, 1.5, 48, 1}, {1, 0, 22, 1.5, 48, 1},
+        {1, 0, 20, 1.7, 48, 1}, {1, 0, 20, 1.5, 64, 1}, {1, 0, 20, 1.5, 48, 0},
+    };
+    for (int i = 0; i < 6; i++) {
+        RDReaderSettings *other = [RDReaderSettings defaultSettings];
+        [other setThemeIndex:(NSUInteger)changes[i][0]
+                   fontIndex:(NSUInteger)changes[i][1]
+                    fontSize:changes[i][2]
+                 lineSpacing:changes[i][3]
+                      margin:changes[i][4]
+                       paged:changes[i][5] != 0
+                  brightness:-1];
+        RDAssertTrue(![[other layoutKey] isEqualToString:key]);
+    }
+}
+
+RDTest(theLayoutKeyIgnoresBrightness) {
+    RDReaderSettings *a = [RDReaderSettings defaultSettings],
+                     *b = [RDReaderSettings defaultSettings];
+    [b setThemeIndex:a.themeIndex
+           fontIndex:a.fontIndex
+            fontSize:a.fontSize
+         lineSpacing:a.lineSpacing
+              margin:a.margin
+               paged:a.paged
+          brightness:0.3];
+    RDAssertEqualObjects([a layoutKey], [b layoutKey]);
+}
+
+RDTest(theLayoutKeyIsSafeInAFileName) {
+    NSCharacterSet *allowed = [NSCharacterSet
+        characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789-_."];
+    for (NSString *character in
+         [[[RDReaderSettings defaultSettings] layoutKey] componentsSeparatedByString:@""]) {
+        if (character.length)
+            RDAssertTrue([character rangeOfCharacterFromSet:allowed].location != NSNotFound);
+    }
+}

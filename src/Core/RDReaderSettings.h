@@ -79,6 +79,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (RDReaderTheme *)theme;
 - (RDReaderFont *)font;
 
+/// A short name for everything that changes how the text lies on the page (theme, font, size,
+/// spacing, margin, scroll or paged; not brightness), safe in a file name. Pictures of pages are
+/// only good for the layout they were taken with, so they are filed under this.
+- (NSString *)layoutKey;
+
 /// The stylesheet to apply to a chapter: colours, size, line spacing, margins, and images kept
 /// inside the page.
 - (NSString *)css;
