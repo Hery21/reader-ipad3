@@ -16,6 +16,12 @@ NS_ASSUME_NONNULL_BEGIN
                               css:(NSString *)css
                       scriptNames:(NSArray<NSString *> *)scriptNames;
 
+/// About how many characters of text the chapter's body holds, counted the way the page counts them
+/// (every character of every text node, whitespace included, an entity as one). Tags, comments,
+/// scripts and styles do not count. Close enough for working out how far through the book a reader
+/// is without loading every chapter.
++ (NSUInteger)textLengthOfChapterData:(NSData *)data;
+
 @end
 
 NS_ASSUME_NONNULL_END
