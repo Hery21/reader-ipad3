@@ -1,0 +1,74 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Layout = require('../../web/layout');
+
+test('column metrics make one page exactly one screen wide', () => {
+  const m = Layout.metrics(768, 1004, 48, 24);
+  assert.equal(m.bodyWidth, 768 - 2 * 48);
+  assert.equal(m.bodyHeight, 1004 - 2 * 24);
+  assert.equal(m.gap, 2 * 48);
+  assert.equal(m.step, 768); // column width plus gap
+  assert.equal(m.bodyWidth + m.gap, m.step);
+});
+
+test('metrics never leave a column with no width', () => {
+  const m = Layout.metrics(300, 400, 200, 24);
+  assert.ok(m.bodyWidth >= 100);
+  assert.equal(m.bodyWidth + m.gap, m.step);
+});
+
+test('the page count comes from where the last visible character is', () => {
+  assert.equal(Layout.pageCount(10, 0, 768), 1);
+  assert.equal(Layout.pageCount(767, 0, 768), 1);
+  assert.equal(Layout.pageCount(768, 0, 768), 2);
+  assert.equal(Layout.pageCount(50, 768 * 3, 768), 4); // already scrolled to page 4: left is relative to the screen
+  assert.equal(Layout.pageCount(-10, 0, 768), 1);
+});
+
+test('a tap is on the previous side, the next side or the middle', () => {
+  assert.equal(Layout.zoneForTap(10, 768), 'previous');
+  assert.equal(Layout.zoneForTap(255, 768), 'previous');
+  assert.equal(Layout.zoneForTap(384, 768), 'menu');
+  assert.equal(Layout.zoneForTap(520, 768), 'next'); // just past two thirds
+  assert.equal(Layout.zoneForTap(510, 768), 'menu'); // just before it
+  assert.equal(Layout.zoneForTap(257, 768), 'menu'); // just past one third
+  assert.equal(Layout.zoneForTap(600, 768), 'next');
+  assert.equal(Layout.zoneForTap(767, 768), 'next');
+});
+
+test('the screen page for a position on the page strip', () => {
+  assert.equal(Layout.pageAtX(0, 768), 0);
+  assert.equal(Layout.pageAtX(767, 768), 0);
+  assert.equal(Layout.pageAtX(768, 768), 1);
+  assert.equal(Layout.pageAtX(768 * 5 + 100, 768), 5);
+  assert.equal(Layout.pageAtX(-5, 768), 0);
+});
+
+test('sentinel pages sit before and after the chapter and are not book pages', () => {
+  // strip: [sentinel][page 0][page 1][page 2][sentinel]  -> 5 screens for a 3-page chapter
+  assert.equal(Layout.kind(0, 5), 'before');
+  assert.equal(Layout.kind(1, 5), 'page');
+  assert.equal(Layout.kind(3, 5), 'page');
+  assert.equal(Layout.kind(4, 5), 'after');
+  assert.equal(Layout.chapterPage(1), 0);
+  assert.equal(Layout.chapterPage(3), 2);
+  assert.equal(Layout.screenForChapterPage(0), 1);
+  assert.equal(Layout.screenForChapterPage(2), 3);
+  assert.equal(Layout.chapterPageCount(5), 3);
+});
+
+test('a chapter always has at least one real page', () => {
+  assert.equal(Layout.chapterPageCount(3), 1); // sentinel, page, sentinel
+  assert.equal(Layout.chapterPageCount(2), 1); // a broken measure never gives zero or negative
+  assert.equal(Layout.chapterPageCount(0), 1);
+  assert.equal(Layout.kind(0, 3), 'before');
+  assert.equal(Layout.kind(1, 3), 'page');
+  assert.equal(Layout.kind(2, 3), 'after');
+});
+
+test('a screen outside the strip is treated as the nearest end', () => {
+  assert.equal(Layout.kind(-1, 5), 'before');
+  assert.equal(Layout.kind(9, 5), 'after');
+  assert.equal(Layout.chapterPage(0), 0);
+});
