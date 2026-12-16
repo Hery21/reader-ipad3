@@ -152,6 +152,12 @@
 
 - (BOOL)webView:(UIWebView *)w shouldStartLoadWithRequest:(NSURLRequest *)r navigationType:(UIWebViewNavigationType)t {
     if ([r.URL.scheme isEqualToString:@"spike"]) {
+        if ([r.URL.host isEqualToString:@"turnTo"]) {
+            NSString *json = [r.URL.query stringByRemovingPercentEncoding];
+            NSDictionary *d = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+            [self.web.scrollView setContentOffset:CGPointMake([d[@"x"] doubleValue], 0) animated:YES];
+            return NO;
+        }
         if ([r.URL.host isEqualToString:@"nativeTurns"]) {
             NSString *json = [r.URL.query stringByRemovingPercentEncoding];
             NSDictionary *d = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];

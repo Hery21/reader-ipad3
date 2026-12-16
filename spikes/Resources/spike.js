@@ -42,7 +42,10 @@
 
   function showPage(p, animate) {
     page = Math.max(0, Math.min(pages - 1, p));
-    if (mode === 'native') { window.scrollTo(page * pageWidth(), 0); return; }
+    if (mode === 'native') { // only the UIScrollView can animate; the app does it for taps
+      if (animate) post('turnTo', { x: page * pageWidth() }); else window.scrollTo(page * pageWidth(), 0);
+      return;
+    }
     root.style.webkitTransition = animate ? '-webkit-transform 0.25s ease-out' : 'none';
     root.style.webkitTransform = 'translate3d(' + (-page * pageWidth()) + 'px,0,0)';
   }
@@ -101,11 +104,9 @@
     quietUntil = Date.now() + 800; // ignore the scroll events our own repositioning causes
     unwrapAll(); highlights.forEach(function (h) { wrap(h.start, h.end); });
     goToOffset(before);
-    if (saved) { // the native selection overlay does not reflow by itself
-      var again = Anchor.rangeFor(root, saved.start, saved.end);
-      sel.removeAllRanges();
-      if (again) sel.addRange(again);
-    }
+    // The native selection overlay does not reflow, and re-creating the range did not move it,
+    // so a layout change just clears the selection.
+    if (saved) sel.removeAllRanges();
     var after = firstVisibleOffset(), v = verify();
     quietUntil = Date.now() + 800;
     post('result', { test: 'C ' + label, layoutMs: Math.round(ms), pages: pages,
