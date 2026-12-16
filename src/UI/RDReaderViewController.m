@@ -60,6 +60,7 @@ static NSString *JSLiteral(NSString *string) {
 @property (nonatomic, strong)
     NSMutableDictionary *overlays; // screen number -> picture view laid over the live page
 @property (nonatomic, strong) NSTimer *overlayTimer;
+@property (nonatomic) CFTimeInterval rotationStarted;
 @end
 
 @implementation RDReaderViewController
@@ -243,6 +244,8 @@ static NSString *JSLiteral(NSString *string) {
     if (!self.opened)
         return;
     [self resetSnapshots];
+    self.rotationStarted = CACurrentMediaTime();
+    NSLog(@"RD rotating to %.0fx%.0f", size.width, size.height);
     self.webView.alpha = 0; // no half-laid-out page while turning
     self.webView.frame = CGRectMake(
         0, 0, size.width, size.height); // resize now, so the page can lay out at the new size
@@ -351,6 +354,10 @@ static NSString *JSLiteral(NSString *string) {
 - (void)handleMessage:(NSString *)kind info:(NSDictionary *)info {
     NSLog(@"RD page says %@ %@", kind, JSONString(info));
     if ([kind isEqualToString:@"ready"]) {
+        if (self.rotationStarted > 0)
+            NSLog(@"RD rotation took %.0f ms until the page was ready",
+                  (CACurrentMediaTime() - self.rotationStarted) * 1000);
+        self.rotationStarted = 0;
         self.screens = [info[@"screens"] integerValue];
         self.currentOffset = [info[@"offset"] unsignedIntegerValue];
         if (self.pendingFragment) {

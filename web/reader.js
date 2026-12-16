@@ -66,8 +66,9 @@
       step = m.step;
       setFitRule(Layout.imageFitCSS(m.bodyWidth, m.bodyHeight));
       window.scrollTo(0, 0);
-      var end = textEnd(), last = Anchor.rangeFor(root, Math.max(0, end - 1), end);
-      screens = last ? Layout.pageCount(last.getBoundingClientRect().left, window.pageXOffset, step) + 1 : 3;
+      var end = textEnd(), last = end ? Anchor.rangeFor(root, end - 1, end) : null;
+      var fromText = last ? Layout.pageCount(last.getBoundingClientRect().left, window.pageXOffset, step) + 1 : 0;
+      screens = Layout.screenCount(fromText, document.documentElement.scrollWidth, step);
     } else {
       root.className = '';
       s.cssText = '';
