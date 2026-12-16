@@ -1,4 +1,5 @@
 #import "RDAnnotationStore.h"
+#import "RDJSONFile.h"
 
 NSString *const RDAnnotationErrorDomain = @"RDAnnotationErrorDomain";
 const NSUInteger RDHighlightColorCount = 5;
@@ -426,21 +427,20 @@ static BOOL LoadRecords(NSDictionary *dictionary, NSString *key, NSMutableArray 
 }
 
 + (RDAnnotationStore *)storeAtPath:(NSString *)path error:(NSError **)error {
-    NSFileManager *files = [NSFileManager defaultManager];
+    RDJSONFileStatus status;
+    id object = [RDJSONFile readPath:path status:&status];
     RDAnnotationStore *store = nil;
-    if (![files fileExistsAtPath:path]) {
+    if (status == RDJSONFileMissing) {
         store = [self emptyStore];
+    } else if (status == RDJSONFileUnreadable) {
+        if (error)
+            *error = StoreError(RDAnnotationErrorIO,
+                                [NSString stringWithFormat:@"Could not read %@", path]);
+        return nil;
     } else {
-        NSData *data = [NSData dataWithContentsOfFile:path];
-        if (!data) {
-            if (error)
-                *error = StoreError(RDAnnotationErrorIO,
-                                    [NSString stringWithFormat:@"Could not read %@", path]);
-            return nil;
-        }
-        id object = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
         NSError *parseError = nil;
-        store = [self storeFromDictionary:object error:&parseError];
+        store =
+            status == RDJSONFileRead ? [self storeFromDictionary:object error:&parseError] : nil;
         if (!store && parseError.code == RDAnnotationErrorUnsupportedVersion) {
             if (error)
                 *error = parseError;
@@ -448,9 +448,7 @@ static BOOL LoadRecords(NSDictionary *dictionary, NSString *key, NSMutableArray 
         }
         if (!store) {
             // Never overwrite what we could not read: set it aside first.
-            NSString *aside = [path stringByAppendingString:@".bad"];
-            [files removeItemAtPath:aside error:NULL];
-            if (![files moveItemAtPath:path toPath:aside error:NULL]) {
+            if (![RDJSONFile setAsideFileAtPath:path]) {
                 if (error)
                     *error = StoreError(
                         RDAnnotationErrorIO,
@@ -480,17 +478,7 @@ static BOOL LoadRecords(NSDictionary *dictionary, NSString *key, NSMutableArray 
     if (!self.hasUnsavedChanges)
         return YES;
     NSDictionary *form = [self dictionaryRepresentation];
-    NSData *data = [NSJSONSerialization dataWithJSONObject:form
-                                                   options:NSJSONWritingPrettyPrinted
-                                                     error:NULL];
-    BOOL written = data != nil &&
-                   [[NSFileManager defaultManager]
-                             createDirectoryAtPath:[_path stringByDeletingLastPathComponent]
-                       withIntermediateDirectories:YES
-                                        attributes:nil
-                                             error:NULL] &&
-                   [data writeToFile:_path atomically:YES];
-    if (!written) {
+    if (![RDJSONFile writeObject:form toPath:_path]) {
         if (error)
             *error = StoreError(RDAnnotationErrorIO,
                                 [NSString stringWithFormat:@"Could not write %@", _path]);
