@@ -1,6 +1,7 @@
 #import "RDLibraryViewController.h"
 #import "RDBookCell.h"
 #import "RDNativeReaderViewController.h"
+#import "RDPDFReaderViewController.h"
 
 static NSString *const kSortKey = @"RDLibrarySort";
 static const CGFloat kCoverWidth = 150;
@@ -121,6 +122,38 @@ static UIImage *DrawnCover(RDBook *book, CGSize size) {
     return image;
 }
 
+/// A PDF's cover: its first page, drawn about `size` points big. Nil if it cannot be read.
+static UIImage *FirstPageOfPDF(NSString *path, CGSize size) {
+    if (!path)
+        return nil;
+    CGPDFDocumentRef document =
+        CGPDFDocumentCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path]);
+    CGPDFPageRef page =
+        document && CGPDFDocumentIsUnlocked(document) ? CGPDFDocumentGetPage(document, 1) : NULL;
+    UIImage *image = nil;
+    if (page) {
+        CGRect box = CGPDFPageGetBoxRect(page, kCGPDFCropBox);
+        UIGraphicsBeginImageContextWithOptions(size, YES, 0);
+        CGContextRef context = UIGraphicsGetCurrentContext();
+        CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
+        CGContextFillRect(context, CGRectMake(0, 0, size.width, size.height));
+        CGContextTranslateCTM(context, 0, size.height);
+        CGContextScaleCTM(context, 1, -1);
+        // Fills the cover's width; the page is shrunk (never grown) by the drawing transform.
+        CGFloat scale = size.width / MAX(box.size.width, 1);
+        CGContextScaleCTM(context, scale, scale);
+        CGContextConcatCTM(context,
+                           CGPDFPageGetDrawingTransform(
+                               page, kCGPDFCropBox,
+                               CGRectMake(0, 0, box.size.width, size.height / scale), 0, true));
+        CGContextDrawPDFPage(context, page);
+        image = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+    }
+    CGPDFDocumentRelease(document);
+    return image;
+}
+
 /// Reads and shrinks a cover off the main thread, so scrolling stays smooth.
 - (void)loadCoverForBook:(RDBook *)book intoCell:(RDBookCell *)cell {
     UIImage *cached = [self.covers objectForKey:book.identifier];
@@ -129,10 +162,13 @@ static UIImage *DrawnCover(RDBook *book, CGSize size) {
         return;
     }
     NSString *path = [self.library coverPathForBook:book];
+    NSString *pdfPath = book.format == RDBookFormatPDF ? [self.library filePathForBook:book] : nil;
     CGSize size = cell.coverView.bounds.size;
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.coverQueue, ^{
         UIImage *image = path ? [UIImage imageWithContentsOfFile:path] : nil;
+        if (!image && pdfPath)
+            image = FirstPageOfPDF(pdfPath, size);
         UIImage *cover = nil;
         if (image) {
             UIGraphicsBeginImageContextWithOptions(size, YES, 0);
@@ -180,14 +216,10 @@ static UIImage *DrawnCover(RDBook *book, CGSize size) {
     didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
     RDBook *book = self.books[indexPath.item];
     if (book.format == RDBookFormatPDF) {
-        UIAlertController *alert =
-            [UIAlertController alertControllerWithTitle:@"PDF"
-                                                message:@"Reading PDFs is not built yet."
-                                         preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK"
-                                                  style:UIAlertActionStyleDefault
-                                                handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
+        [self.navigationController
+            pushViewController:[[RDPDFReaderViewController alloc] initWithLibrary:self.library
+                                                                             book:book]
+                      animated:YES];
         return;
     }
     [self.navigationController
