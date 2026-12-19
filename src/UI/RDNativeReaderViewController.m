@@ -1,5 +1,6 @@
 #import "RDNativeReaderViewController.h"
 #import "RDAnnotationStore.h"
+#import "RDAnnotationsViewController.h"
 #import "RDChapterHTML.h"
 #import "RDContentsViewController.h"
 #import "RDEPUBPackage.h"
@@ -178,7 +179,15 @@ static const CGFloat kTurnZone = 0.2;
                                          style:UIBarButtonItemStylePlain
                                         target:self
                                         action:@selector(showContents)],
-        self.highlighterButton
+        self.highlighterButton,
+        [[UIBarButtonItem alloc] initWithTitle:@"Bookmark"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(toggleBookmark)],
+        [[UIBarButtonItem alloc] initWithTitle:@"Notes"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(showAnnotations)]
     ];
 
     RDLocation *saved = self.store.position;
@@ -319,6 +328,7 @@ static const CGFloat kTurnZone = 0.2;
                                        footer:[NSString stringWithFormat:@"%.0f%%", fraction * 100]
                                   footerColor:[UIColor colorWithWhite:0.5 alpha:1]];
     view.highlights = [self.store highlightsInSpine:chapterIndex];
+    view.bookmarked = [self bookmarksOnPage:view].count > 0;
     controller.view = view;
     return controller;
 }
@@ -767,10 +777,72 @@ static NSArray *HighlightColorNames(void) {
 - (void)highlightsChanged {
     NSError *error = nil;
     if (![self.store save:&error])
-        NSLog(@"RD could not save highlights: %@", error);
+        NSLog(@"RD could not save annotations: %@", error);
     RDTextPageView *page = self.currentPage;
     page.highlights = [self.store highlightsInSpine:page.chapterIndex];
+    page.bookmarked = [self bookmarksOnPage:page].count > 0;
     [self clearSelection];
+}
+
+// ---- bookmarks and the list ----
+
+- (NSArray<RDBookmark *> *)bookmarksOnPage:(RDTextPageView *)page {
+    RDTextFlow *flow = page.chapter.flow;
+    NSRange characters = [page.chapter characterRangeOfPage:page.page];
+    return [self.store bookmarksInSpine:page.chapterIndex
+                                   from:[flow sourceOffsetAtIndex:characters.location]
+                                     to:[flow sourceOffsetAtIndex:NSMaxRange(characters)]];
+}
+
+/// Marks the page, or unmarks it if it is marked.
+- (void)toggleBookmark {
+    RDTextPageView *page = self.currentPage;
+    if (!page)
+        return;
+    NSArray *marks = [self bookmarksOnPage:page];
+    if (marks.count) {
+        for (RDBookmark *mark in marks)
+            [self.store removeBookmarkWithIdentifier:mark.identifier];
+    } else {
+        NSUInteger start = [page.chapter characterRangeOfPage:page.page].location;
+        [self.store
+            addBookmarkAtLocation:[RDLocation locationWithSpineIndex:page.chapterIndex
+                                                              offset:[page.chapter.flow
+                                                                         sourceOffsetAtIndex:start]]
+                            label:nil];
+    }
+    [self highlightsChanged];
+}
+
+- (void)showAnnotations {
+    __weak typeof(self) weakSelf = self;
+    RDAnnotationsViewController *list = [[RDAnnotationsViewController alloc]
+        initWithAnnotations:self.store.annotationsInReadingOrder
+        contents:self.package.toc
+        onSelect:^(RDLocation *location) {
+            [weakSelf goToLocation:location];
+        }
+        onDelete:^(id annotation) {
+            if ([annotation isKindOfClass:[RDBookmark class]])
+                [weakSelf.store removeBookmarkWithIdentifier:[annotation identifier]];
+            else
+                [weakSelf.store removeHighlightWithIdentifier:[annotation identifier]];
+            [weakSelf highlightsChanged];
+        }];
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:list];
+    navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    [self presentViewController:navigation animated:YES completion:nil];
+}
+
+- (void)goToLocation:(RDLocation *)location {
+    if (location.spineIndex >= self.package.spine.count)
+        return;
+    if (!self.highlighting) // its off button lives on the bar
+        [self.navigationController setNavigationBarHidden:YES animated:YES];
+    self.anchor = location;
+    [self showAnchorAnimated:NO];
+    [self saveNow];
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
@@ -826,7 +898,8 @@ static NSArray *HighlightColorNames(void) {
 }
 
 - (void)goToEntry:(RDEPUBTOCEntry *)entry {
-    [self.navigationController setNavigationBarHidden:YES animated:YES];
+    if (!self.highlighting) // its off button lives on the bar
+        [self.navigationController setNavigationBarHidden:YES animated:YES];
     if (entry.spineIndex == NSNotFound || entry.spineIndex >= self.package.spine.count)
         return;
     NSUInteger offset = 0;
