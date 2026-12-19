@@ -64,9 +64,16 @@ the native reader follows in `kybook-reader-architecture.md`.
 - **Threads:** chapters are laid out on one serial queue; the neighbours of the current chapter are
   prepared ahead; 4 laid-out chapters are kept. The main thread waits (`dispatch_sync`) only for a
   chapter that is not ready. A 27k-character chapter: ~0.15 s to parse, ~0.3-0.5 s to lay out.
-- **Pages:** a double-sided `UIPageViewController` page curl; the back of each page is plain theme
-  paper. iOS 9 wants **one** view controller in `setViewControllers` without animation and **two**
-  (front, back) with animation; anything else throws.
+- **Pages:** `RDReaderSettings.pageTurn` (Aa → Page turn, shared with the PDF reader) picks Curl,
+  Slide or Scroll; `buildPager` rebuilds on change. Curl is a double-sided `UIPageViewController`
+  whose back is plain theme paper: iOS 9 wants **one** view controller in `setViewControllers`
+  without animation and **two** (front, back) with animation; anything else throws. Slide is the
+  pager's scroll style, single-sided.
+- **Scroll:** a plain `UIScrollView`; pages are stacked edge to edge, each as tall as the text area,
+  with the margins as insets. `RDScrollStrip` (Core) numbers the pages of the chapters held (up to
+  3 normally); chapters are added within a screen of either end and dropped when far off, shifting
+  the offset. Only the page views on screen exist. The anchor is the character on the top line;
+  gestures act on the page the touch lands on (`touchedPage`).
 - **Position:** an anchor = chapter + source offset of the first character of the page the reader
   turned to. Rotation and settings changes re-lay out and show the page holding the anchor; only
   turning moves it. Same offsets as the old web reader, so saved places carried over.
@@ -88,6 +95,9 @@ the native reader follows in `kybook-reader-architecture.md`.
   Measured: text pages 30-140 ms at 1x, an image-heavy cover 840 ms at 2x.
 - Zoomed in, the visible piece of each page is drawn again at the zoom's sharpness over the page
   (`RDRenderPDFPageRegion`, ~one screen of pixels), dropped when zooming again (generation number).
+- Curl / Slide (Turn button): a `UIPageViewController` of `RDPDFPageController`s, each a zoomable
+  page fitted to the screen; drawn 1x then 2x if cheap, the pages either side drawn ahead. No sharp
+  zoom pieces here (2x only), and when zoomed in the curl's swipe may compete with panning.
 - Place: page + thousandths down it (`RDLocation`). Bookmarks: `(page, 0)`. Pins: x, y in 0...1.
 - Thumbnails (`RDPDFPagesViewController`) are drawn on the reader's queue (never two threads on
   one PDF), only if still on screen when their turn comes.
@@ -103,7 +113,9 @@ the native reader follows in `kybook-reader-architecture.md`.
   make the first visit and each rotation slow. Not seen with the sample books. Lay out lazily if it
   happens.
 - Not measured: memory over a long session with many chapters and big PDFs.
-- No scroll mode for EPUBs (the setting exists in `RDReaderSettings` but has no control).
+- `RDReaderSettings.paged` is unused (from the web reader); `pageTurn` replaced it.
+- In the EPUB scroll a short last page of a chapter leaves a gap before the next chapter, and the
+  bookmark ribbon is drawn at each page's top inside the column.
 - Repaired highlight places are found again on each draw, not saved.
 
 ## 7. Next steps

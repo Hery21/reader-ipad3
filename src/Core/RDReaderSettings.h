@@ -32,11 +32,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) NSString *cssFamily;
 @end
 
-/// How a page turns: curls like paper, or slides sideways or up and down.
+/// How the reader moves through a book: pages that curl like paper or slide sideways, or one
+/// continuous scroll from top to bottom.
 typedef NS_ENUM(NSUInteger, RDPageTurn) {
     RDPageTurnCurl,
     RDPageTurnSlideHorizontal,
-    RDPageTurnSlideVertical,
+    RDPageTurnScroll,
     RDPageTurnCount
 };
 

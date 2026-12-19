@@ -208,7 +208,7 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
         return [self cellWithControl:slider];
     }
     case RDSettingsPageTurn:
-        return [self cellWithControl:[self segmentsWithTitles:@[ @"Curl", @"Slide ↔", @"Slide ↕" ]
+        return [self cellWithControl:[self segmentsWithTitles:@[ @"Curl", @"Slide", @"Scroll" ]
                                                      selected:s.pageTurn
                                                        action:@selector(pageTurnChanged:)]];
     default: {

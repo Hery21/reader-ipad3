@@ -7,6 +7,7 @@
 #import "RDLocation.h"
 #import "RDNoteViewController.h"
 #import "RDReaderSettings.h"
+#import "RDScrollStrip.h"
 #import "RDSettingsViewController.h"
 #import "RDTextPageView.h"
 #import "RDZipArchive.h"
@@ -31,6 +32,15 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic, strong) UIPageViewController *pager;
 /// Our tap, long press and highlighter drag, moved onto each new pager.
 @property (nonatomic, copy) NSArray<UIGestureRecognizer *> *ownGestures;
+/// The continuous scroll, used instead of the pager when the page turn is Scroll: the chapters it
+/// holds (strip, and the laid-out chapters in the same order) and the page views on screen.
+@property (nonatomic, strong) UIScrollView *scroller;
+@property (nonatomic, strong) RDScrollStrip *strip;
+@property (nonatomic, strong) NSMutableArray<RDTextChapter *> *stripChapters;
+@property (nonatomic, strong) NSMutableDictionary *scrollPages; // "chapter:page" -> RDTextPageView
+@property (nonatomic) BOOL adjustingStrip;
+/// In the scroll, where several pages show: the page the last touch went down on.
+@property (nonatomic, strong) RDTextPageView *touchedPage;
 @property (nonatomic) CGFloat originalBrightness;
 @property (nonatomic) BOOL opened;
 @property (nonatomic) BOOL turning;
@@ -123,6 +133,8 @@ static const CGFloat kTurnZone = 0.2;
                                                                  dictionaryForKey:kSettingsKey]];
     self.originalBrightness = [UIScreen mainScreen].brightness;
     self.view.backgroundColor = [UIColor whiteColor];
+    self.automaticallyAdjustsScrollViewInsets =
+        NO; // the scroll keeps its insets when the bar shows
 
     NSString *problem = nil;
     if (![self openBookReportingTo:&problem]) {
@@ -139,6 +151,7 @@ static const CGFloat kTurnZone = 0.2;
         [[UIPanGestureRecognizer alloc] initWithTarget:self
                                                 action:@selector(handleHighlighterPan:)];
     self.highlighterPan.enabled = NO;
+    self.highlighterPan.delegate = self;
     self.ownGestures = @[ tap, press, self.highlighterPan ];
     [self buildPager];
     [UIMenuController sharedMenuController].menuItems = @[
@@ -196,7 +209,7 @@ static const CGFloat kTurnZone = 0.2;
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     // The first time the size is known: show the saved place.
-    if (self.opened && self.pager.viewControllers.count == 0)
+    if (self.opened && !self.currentPage)
         [self showAnchorAnimated:NO];
 }
 
@@ -302,18 +315,33 @@ static const CGFloat kTurnZone = 0.2;
     double fraction = [self.bookProgress
         fractionAtLocation:[RDLocation locationWithSpineIndex:chapterIndex offset:offset]];
     UIViewController *controller = [[UIViewController alloc] init];
-    RDTextPageView *view =
-        [[RDTextPageView alloc] initWithFrame:self.view.bounds
-                                      chapter:chapter
-                                 chapterIndex:chapterIndex
-                                         page:page
-                                   textOrigin:CGPointMake(self.settings.margin, kTopMargin)
-                                       footer:[NSString stringWithFormat:@"%.0f%%", fraction * 100]
-                                  footerColor:[UIColor colorWithWhite:0.5 alpha:1]];
+    controller.view =
+        [self pageViewForChapter:chapter
+                           index:chapterIndex
+                            page:page
+                           frame:self.view.bounds
+                      textOrigin:CGPointMake(self.settings.margin, kTopMargin)
+                          footer:[NSString stringWithFormat:@"%.0f%%", fraction * 100]];
+    return controller;
+}
+
+- (RDTextPageView *)pageViewForChapter:(RDTextChapter *)chapter
+                                 index:(NSUInteger)chapterIndex
+                                  page:(NSUInteger)page
+                                 frame:(CGRect)frame
+                            textOrigin:(CGPoint)textOrigin
+                                footer:(NSString *)footer {
+    RDTextPageView *view = [[RDTextPageView alloc] initWithFrame:frame
+                                                         chapter:chapter
+                                                    chapterIndex:chapterIndex
+                                                            page:page
+                                                      textOrigin:textOrigin
+                                                          footer:footer
+                                                     footerColor:[UIColor colorWithWhite:0.5
+                                                                                   alpha:1]];
     view.highlights = [self.store highlightsInSpine:chapterIndex];
     view.bookmarked = [self bookmarksOnPage:view].count > 0;
-    controller.view = view;
-    return controller;
+    return view;
 }
 
 /// A pager for the chosen page turn, replacing any old one. Curl pages are double-sided so the
@@ -323,14 +351,24 @@ static const CGFloat kTurnZone = 0.2;
         [self.pager willMoveToParentViewController:nil];
         [self.pager.view removeFromSuperview];
         [self.pager removeFromParentViewController];
+        self.pager = nil;
     }
+    [self.scroller removeFromSuperview];
+    self.scroller = nil;
+    self.strip = nil;
+    self.stripChapters = nil;
+    self.scrollPages = nil;
+    self.touchedPage = nil;
+    self.turning = NO;
     RDPageTurn turn = self.settings.pageTurn;
+    if (turn == RDPageTurnScroll) {
+        [self buildScroller];
+        return;
+    }
     self.pager = [[UIPageViewController alloc]
         initWithTransitionStyle:turn == RDPageTurnCurl ? UIPageViewControllerTransitionStylePageCurl
                                                        : UIPageViewControllerTransitionStyleScroll
-          navigationOrientation:turn == RDPageTurnSlideVertical
-                                    ? UIPageViewControllerNavigationOrientationVertical
-                                    : UIPageViewControllerNavigationOrientationHorizontal
+          navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
                         options:nil];
     self.pager.doubleSided = turn == RDPageTurnCurl;
     self.pager.dataSource = self;
@@ -348,12 +386,16 @@ static const CGFloat kTurnZone = 0.2;
             recognizer.enabled = NO;
     for (UIGestureRecognizer *recognizer in self.ownGestures)
         [self.pager.view addGestureRecognizer:recognizer];
-    self.turning = NO;
-    if (self.highlighting || self.currentPage.selection.length)
+    if (self.highlighting)
         [self setPageTurningEnabled:NO];
 }
 
 - (RDTextPageView *)currentPage {
+    if (self.scroller) {
+        if (self.touchedPage.superview)
+            return self.touchedPage;
+        return [self scrollPageAtY:self.scroller.contentOffset.y + kTopMargin];
+    }
     // Found by type: during and after an animated turn the pager may also hold a page back.
     for (UIViewController *controller in self.pager.viewControllers)
         if ([controller.view isKindOfClass:[RDTextPageView class]])
@@ -424,6 +466,10 @@ static const CGFloat kTurnZone = 0.2;
 
 /// The reader turned to another page: it becomes the anchor.
 - (void)readerMovedToCurrentPage {
+    if (self.scroller) {
+        [self scrollerMoved];
+        return;
+    }
     RDTextPageView *page = self.currentPage;
     if (!page)
         return; // never record a made-up place
@@ -436,6 +482,10 @@ static const CGFloat kTurnZone = 0.2;
 
 /// Shows the page holding the anchor, for the current size (after opening or rotating).
 - (void)showAnchorAnimated:(BOOL)animated {
+    if (self.scroller) {
+        [self showAnchorInScroller];
+        return;
+    }
     CFTimeInterval start = CACurrentMediaTime();
     RDTextChapter *chapter = [self chapterAtIndex:self.anchor.spineIndex];
     NSUInteger page =
@@ -452,6 +502,10 @@ static const CGFloat kTurnZone = 0.2;
 }
 
 - (void)turnForward:(BOOL)forward {
+    if (self.scroller) {
+        [self scrollScreenForward:forward];
+        return;
+    }
     UIViewController *next =
         forward ? [self frontAfter:self.currentPage] : [self frontBefore:self.currentPage];
     if (!next || self.turning)
@@ -469,6 +523,206 @@ static const CGFloat kTurnZone = 0.2;
                     weakSelf.turning = NO;
                     [weakSelf readerMovedToCurrentPage];
                 }];
+}
+
+// ---- the continuous scroll ----
+// Pages are stacked edge to edge, each as tall as the text area, so the text runs on; the page's
+// top and bottom margins become the scroll's insets. "The reading line" is the top of the text
+// area on screen: the anchor is the character there.
+
+- (void)buildScroller {
+    self.scroller = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    self.scroller.autoresizingMask =
+        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.scroller.contentInset = UIEdgeInsetsMake(kTopMargin, 0, kBottomMargin, 0);
+    self.scroller.showsHorizontalScrollIndicator = NO;
+    self.scroller.delegate = self;
+    self.scrollPages = [NSMutableDictionary dictionary];
+    [self.view insertSubview:self.scroller atIndex:0];
+    for (UIGestureRecognizer *recognizer in self.ownGestures)
+        [self.scroller addGestureRecognizer:recognizer];
+    if (self.highlighting)
+        [self setPageTurningEnabled:NO];
+}
+
+- (CGFloat)rowHeight {
+    return self.textSize.height;
+}
+
+- (RDTextPageView *)scrollPageAtY:(CGFloat)y {
+    RDTextPageView *any = nil;
+    for (RDTextPageView *page in self.scrollPages.allValues) {
+        if (y >= CGRectGetMinY(page.frame) && y < CGRectGetMaxY(page.frame))
+            return page;
+        any = page;
+    }
+    return any;
+}
+
+- (void)showAnchorInScroller {
+    for (UIView *view in self.scrollPages.allValues)
+        [view removeFromSuperview];
+    [self.scrollPages removeAllObjects];
+    self.touchedPage = nil;
+    NSUInteger index = self.anchor.spineIndex;
+    RDTextChapter *chapter = [self chapterAtIndex:index];
+    self.strip = [[RDScrollStrip alloc] initWithChapter:index pageCount:chapter.pageCount];
+    self.stripChapters = [NSMutableArray arrayWithObject:chapter];
+    // The next chapter too, so an anchor near the chapter's end is not held up by its bottom.
+    if (index + 1 < self.package.spine.count) {
+        RDTextChapter *next = [self chapterAtIndex:index + 1];
+        [self.strip appendChapterWithPageCount:next.pageCount];
+        [self.stripChapters addObject:next];
+    }
+    self.scroller.backgroundColor = chapter.backgroundColor;
+    self.scroller.contentSize =
+        CGSizeMake(self.scroller.bounds.size.width, self.strip.rowCount * self.rowHeight);
+    // The anchor's line goes on the reading line.
+    NSUInteger character = [chapter.flow indexAtSourceOffset:self.anchor.offset];
+    NSUInteger page = [chapter pageForCharacterIndex:character];
+    CGFloat lineTop = 0;
+    if (character < chapter.flow.string.length) {
+        NSUInteger glyph = [chapter.layoutManager glyphIndexForCharacterAtIndex:character];
+        lineTop = [chapter.layoutManager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL]
+                      .origin.y;
+    }
+    [self scrollToY:page * self.rowHeight + lineTop - kTopMargin animated:NO];
+    [self scrollViewDidScroll:self.scroller]; // in case the offset did not change
+    [self prepareNeighboursOf:index];
+}
+
+/// Scrolls to content offset `y`, kept within the content and its insets.
+- (void)scrollToY:(CGFloat)y animated:(BOOL)animated {
+    UIScrollView *scroller = self.scroller;
+    CGFloat top = -scroller.contentInset.top;
+    CGFloat bottom = MAX(top, scroller.contentSize.height + scroller.contentInset.bottom -
+                                  scroller.bounds.size.height);
+    [scroller setContentOffset:CGPointMake(0, MIN(MAX(y, top), bottom)) animated:animated];
+}
+
+/// An edge tap: one screen on, keeping a line of the last one.
+- (void)scrollScreenForward:(BOOL)forward {
+    CGFloat step = self.rowHeight - self.settings.fontSize * self.settings.lineSpacing;
+    [self scrollToY:self.scroller.contentOffset.y + (forward ? step : -step) animated:YES];
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    if (scrollView != self.scroller || !self.strip || self.adjustingStrip)
+        return;
+    self.adjustingStrip = YES; // moving the offset below scrolls again
+    [self growAndTrimStrip];
+    self.adjustingStrip = NO;
+    [self tileScroller];
+}
+
+/// Adds the chapter before or after when the screen comes within a screen of the strip's ends, and
+/// drops chapters well off screen, moving the offset so nothing on screen moves.
+- (void)growAndTrimStrip {
+    CGFloat row = self.rowHeight, height = self.scroller.bounds.size.height;
+    CGFloat y = self.scroller.contentOffset.y, shift = 0;
+    NSUInteger rows = self.strip.rowCount;
+    if (y < height && self.strip.firstChapter > 0) {
+        NSUInteger index = self.strip.firstChapter - 1;
+        RDTextChapter *before = [self chapterAtIndex:index];
+        [self.strip prependChapterWithPageCount:before.pageCount];
+        [self.stripChapters insertObject:before atIndex:0];
+        shift += before.pageCount * row;
+        [self prepareNeighboursOf:index];
+    }
+    if (self.strip.rowCount * row - (y + shift + height) < height &&
+        self.strip.lastChapter + 1 < self.package.spine.count) {
+        NSUInteger index = self.strip.lastChapter + 1;
+        RDTextChapter *after = [self chapterAtIndex:index];
+        [self.strip appendChapterWithPageCount:after.pageCount];
+        [self.stripChapters addObject:after];
+        [self prepareNeighboursOf:index];
+    }
+    while (self.strip.chapterCount > 3) {
+        CGFloat top = y + shift;
+        if (self.stripChapters.firstObject.pageCount * row < top - height) {
+            shift -= [self.strip dropFirstChapter] * row;
+            [self.stripChapters removeObjectAtIndex:0];
+        } else if ((self.strip.rowCount - self.stripChapters.lastObject.pageCount) * row >
+                   top + 2 * height) {
+            [self.strip dropLastChapter];
+            [self.stripChapters removeLastObject];
+        } else {
+            break;
+        }
+    }
+    if (rows == self.strip.rowCount && shift == 0)
+        return;
+    self.scroller.contentSize =
+        CGSizeMake(self.scroller.bounds.size.width, self.strip.rowCount * row);
+    if (shift != 0)
+        self.scroller.contentOffset = CGPointMake(0, y + shift);
+}
+
+/// Puts a page view on each row that shows and takes the others away.
+- (void)tileScroller {
+    CGFloat row = self.rowHeight, y = self.scroller.contentOffset.y;
+    NSInteger first = MAX(0, (NSInteger)floor(y / row));
+    NSInteger last = MIN((NSInteger)self.strip.rowCount - 1,
+                         (NSInteger)floor((y + self.scroller.bounds.size.height) / row));
+    NSMutableDictionary *shown = [NSMutableDictionary dictionary];
+    for (NSInteger i = first; i <= last; i++) {
+        NSUInteger chapterIndex = 0, page = 0;
+        if (![self.strip getChapter:&chapterIndex page:&page atRow:(NSUInteger)i])
+            break;
+        NSString *key = [NSString
+            stringWithFormat:@"%lu:%lu", (unsigned long)chapterIndex, (unsigned long)page];
+        CGRect frame = CGRectMake(0, i * row, self.scroller.bounds.size.width, row);
+        RDTextPageView *view = self.scrollPages[key];
+        if (view) {
+            view.frame = frame;
+        } else {
+            view =
+                [self pageViewForChapter:self.stripChapters[chapterIndex - self.strip.firstChapter]
+                                   index:chapterIndex
+                                    page:page
+                                   frame:frame
+                              textOrigin:CGPointMake(self.settings.margin, 0)
+                                  footer:@""];
+            view.autoresizingMask = UIViewAutoresizingNone;
+            [self.scroller addSubview:view];
+        }
+        shown[key] = view;
+    }
+    for (NSString *key in self.scrollPages)
+        if (!shown[key])
+            [self.scrollPages[key] removeFromSuperview];
+    self.scrollPages = shown;
+}
+
+/// The scroll came to rest: the character on the reading line becomes the anchor.
+- (void)scrollerMoved {
+    CGFloat line = self.scroller.contentOffset.y + kTopMargin;
+    RDTextPageView *page = [self scrollPageAtY:line];
+    if (!page)
+        return;
+    NSUInteger index = [page characterIndexAtPoint:CGPointMake(self.settings.margin + 1,
+                                                               line - CGRectGetMinY(page.frame) + 1)
+                                           nearest:YES];
+    if (index == NSNotFound)
+        index = [page.chapter characterRangeOfPage:page.page].location;
+    self.anchor = [RDLocation locationWithSpineIndex:page.chapterIndex
+                                              offset:[page.chapter.flow sourceOffsetAtIndex:index]];
+    [self saveNow];
+}
+
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
+    if (scrollView == self.scroller)
+        [self scrollerMoved];
+}
+
+- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
+    if (scrollView == self.scroller && !decelerate)
+        [self scrollerMoved];
+}
+
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)scrollView {
+    if (scrollView == self.scroller)
+        [self scrollerMoved];
 }
 
 // ---- taps, contents, rotation ----
@@ -518,6 +772,7 @@ static const CGFloat kTurnZone = 0.2;
     for (UIView *view in self.pager.view.subviews)
         if ([view isKindOfClass:[UIScrollView class]])
             [(UIScrollView *)view setScrollEnabled:enabled];
+    self.scroller.scrollEnabled = enabled;
 }
 
 - (void)handlePress:(UILongPressGestureRecognizer *)press {
@@ -566,6 +821,8 @@ static const CGFloat kTurnZone = 0.2;
 
 - (void)clearSelection {
     self.currentPage.selection = NSMakeRange(0, 0);
+    self.touchedPage.selection = NSMakeRange(0, 0); // may have scrolled off
+
     self.menuHighlight = nil;
     [[UIMenuController sharedMenuController] setMenuVisible:NO animated:YES];
     [self setPageTurningEnabled:!self.highlighting];
@@ -804,9 +1061,12 @@ static NSArray *HighlightColorNames(void) {
     NSError *error = nil;
     if (![self.store save:&error])
         NSLog(@"RD could not save annotations: %@", error);
-    RDTextPageView *page = self.currentPage;
-    page.highlights = [self.store highlightsInSpine:page.chapterIndex];
-    page.bookmarked = [self bookmarksOnPage:page].count > 0;
+    RDTextPageView *current = self.currentPage;
+    NSArray *pages = self.scroller ? self.scrollPages.allValues : (current ? @[ current ] : @[]);
+    for (RDTextPageView *page in pages) {
+        page.highlights = [self.store highlightsInSpine:page.chapterIndex];
+        page.bookmarked = [self bookmarksOnPage:page].count > 0;
+    }
     [self clearSelection];
 }
 
@@ -869,6 +1129,17 @@ static NSArray *HighlightColorNames(void) {
     self.anchor = location;
     [self showAnchorAnimated:NO];
     [self saveNow];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+       shouldReceiveTouch:(UITouch *)touch {
+    // In the scroll, the page a touch lands on is the one it acts on; a selection keeps its page
+    // until it is put away.
+    if (self.scroller && !self.touchedPage.selection.length && !self.menuHighlight) {
+        UIView *hit = [self.scroller hitTest:[touch locationInView:self.scroller] withEvent:nil];
+        self.touchedPage = [hit isKindOfClass:[RDTextPageView class]] ? (RDTextPageView *)hit : nil;
+    }
+    return YES;
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer

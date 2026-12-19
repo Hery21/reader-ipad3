@@ -37,8 +37,12 @@ fetches any crash.
 - ✓ Highlighter: pick a colour first, drag to highlight, the bar stays, tap the button to stop.
 - ✓ Bookmark marks the page with a ribbon; tapping it again on that page removes it.
 - ☐ The ribbon is wider now (EPUB and PDF).
-- ☐ Aa → Page turn: Curl, Slide ↔ and Slide ↕ each turn pages by swipe and by edge tap; the choice
-  is kept after closing the book; the highlighter and text selection still stop swipes in each.
+- ☐ Aa → Page turn: Curl and Slide turn pages by swipe and edge tap; the choice is kept after
+  closing the book; the highlighter and text selection still stop swipes.
+- ☐ Page turn Scroll: one continuous column across chapters (no jumps when a chapter is added
+  above or below); edge taps scroll a screen; the place comes back after closing, rotating and
+  changing the font; hold to select, highlight, notes and the highlighter work on any page on
+  screen; Bookmark marks the page at the top.
 - ✓ Notes list: highlights, notes and bookmarks in reading order; tap jumps; swipe deletes.
 - ☐ Highlights stay on their words after a font change and a rotation.
 - ☐ (Repair) a highlight whose offsets drifted is still drawn on its quote. Only testable with a
@@ -49,6 +53,9 @@ fetches any crash.
 - ✓ Go to Page jumps; the page number shows at the bottom.
 - ✓ The place (page and how far down) is kept when leaving and reopening, and after rotating.
 - ✓ Text pages sharpen to retina a moment after appearing; image-heavy pages stay 1x.
+- ☐ Turn (top bar) → Curl / Slide: one page at a time, swipe or edge tap; pinch zoom on a page;
+  hold to pin, ribbons and pins show; Notes, Pages and Go to Page jump; rotate keeps the page;
+  Scroll brings the column back at the same page. The choice is shared with EPUB's Aa.
 - ✓ Bookmark adds a ribbon; Pages shows thumbnails (current page outlined, bookmarks marked); tap
   jumps.
 - ☐ Holding a spot pins a note there; the pin stays put when zooming and rotating.

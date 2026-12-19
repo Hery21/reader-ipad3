@@ -190,10 +190,10 @@ RDTest(textSizeStepsUpAndDownALadderAndStopsAtTheEnds) {
 RDTest(pageTurnStartsAsCurlIsSavedAndKeptInRange) {
     RDReaderSettings *settings = [RDReaderSettings defaultSettings];
     RDAssertEqualInt(RDPageTurnCurl, settings.pageTurn);
-    settings.pageTurn = RDPageTurnSlideVertical;
+    settings.pageTurn = RDPageTurnScroll;
     RDReaderSettings *restored =
         [RDReaderSettings settingsFromDictionary:[settings dictionaryRepresentation]];
-    RDAssertEqualInt(RDPageTurnSlideVertical, restored.pageTurn);
+    RDAssertEqualInt(RDPageTurnScroll, restored.pageTurn);
     settings.pageTurn = 9;
     RDAssertEqualInt(RDPageTurnCurl, settings.pageTurn);
     NSDictionary *bad = [NSDictionary dictionaryWithObject:[NSNumber numberWithInt:7]

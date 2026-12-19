@@ -6,9 +6,69 @@
 #import "RDPDFLayout.h"
 #import "RDPDFPagesViewController.h"
 #import "RDPDFRender.h"
+#import "RDReaderSettings.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kPageSpacing = 12;
+static NSString *const kSettingsKey = @"RDReaderSettings"; // shared with the EPUB reader
+static const CGFloat kTurnZone = 0.2;
+
+/// One page of a PDF on its own, fitted to the screen, pinch to zoom: what the pager turns.
+@interface RDPDFPageController : UIViewController <UIScrollViewDelegate>
+@property (nonatomic) NSUInteger page;
+@property (nonatomic) CGSize pageSize; // in PDF points
+@property (nonatomic, strong) UIScrollView *zoomer;
+@property (nonatomic, strong) UIImageView *paper;
+@end
+
+@implementation RDPDFPageController
+
+- (void)loadView {
+    self.view = [[UIView alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    self.view.backgroundColor = [UIColor colorWithWhite:0.35 alpha:1];
+    self.zoomer = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    self.zoomer.autoresizingMask =
+        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.zoomer.minimumZoomScale = 1;
+    self.zoomer.maximumZoomScale = 4;
+    self.zoomer.delegate = self;
+    [self.view addSubview:self.zoomer];
+    self.paper = [[UIImageView alloc] init];
+    self.paper.backgroundColor = [UIColor whiteColor]; // blank paper while it is drawn
+    self.paper.userInteractionEnabled = YES;           // for its pins
+    [self.zoomer addSubview:self.paper];
+}
+
+/// The page's frame fitted inside `bounds`, centred.
++ (CGRect)fit:(CGSize)page in:(CGSize)bounds {
+    if (page.width <= 0 || page.height <= 0)
+        page = CGSizeMake(1, 1);
+    CGFloat scale = MIN(bounds.width / page.width, bounds.height / page.height);
+    CGFloat width = floor(page.width * scale), height = floor(page.height * scale);
+    return CGRectMake(floor((bounds.width - width) / 2), floor((bounds.height - height) / 2), width,
+                      height);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.zoomer.zoomScale == 1) {
+        self.paper.frame = [RDPDFPageController fit:self.pageSize in:self.zoomer.bounds.size];
+        self.zoomer.contentSize = self.paper.frame.size; // zooming scales this
+    }
+}
+
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
+    return self.paper;
+}
+
+- (void)scrollViewDidZoom:(UIScrollView *)scrollView {
+    // Keep a page smaller than the screen in the middle.
+    CGSize bounds = scrollView.bounds.size, content = scrollView.contentSize;
+    self.paper.center =
+        CGPointMake(MAX(bounds.width, content.width) / 2, MAX(bounds.height, content.height) / 2);
+}
+
+@end
 
 @interface RDPDFReaderViewController ()
 @property (nonatomic, strong) RDLibrary *library;
@@ -34,6 +94,12 @@ static const CGFloat kPageSpacing = 12;
 @property (nonatomic) BOOL opened;
 /// Bumped whenever sharp zoomed-in pieces are thrown away, so a late one is not shown.
 @property (nonatomic) NSUInteger detailGeneration;
+/// Curl and slide: the pager (nil in the scroll), and its page controllers by page.
+@property (nonatomic, strong) UIPageViewController *pager;
+@property (nonatomic, strong) NSMapTable *pageControllers;
+@property (nonatomic, strong) NSMutableSet *pending; // pages queued for drawing in the pager
+@property (nonatomic, strong) NSArray *pagerGestures;
+@property (nonatomic) BOOL pagedTurning;
 @end
 
 @implementation RDPDFReaderViewController
@@ -47,6 +113,8 @@ static const CGFloat kPageSpacing = 12;
         _pictures.totalCostLimit = 80 * 1024 * 1024;
         _renderQueue = dispatch_queue_create("dev.local.reader.pdf", DISPATCH_QUEUE_SERIAL);
         _fastSeconds = [NSMutableDictionary dictionary];
+        _pageControllers = [NSMapTable strongToWeakObjectsMapTable];
+        _pending = [NSMutableSet set];
         self.title = book.title;
         self.automaticallyAdjustsScrollViewInsets = NO;
     }
@@ -111,6 +179,10 @@ static const CGFloat kPageSpacing = 12;
     [self.view addSubview:self.pageLabel];
 
     self.navigationItem.rightBarButtonItems = @[
+        [[UIBarButtonItem alloc] initWithTitle:@"Turn"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(chooseTurn:)],
         [[UIBarButtonItem alloc] initWithTitle:@"Go to Page"
                                          style:UIBarButtonItemStylePlain
                                         target:self
@@ -134,7 +206,13 @@ static const CGFloat kPageSpacing = 12;
         self.currentPage = saved.spineIndex;
         self.currentFraction = MIN(saved.offset, (NSUInteger)1000) / 1000.0;
     }
+    UITapGestureRecognizer *tap =
+        [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pagedTap:)];
+    UILongPressGestureRecognizer *press =
+        [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handlePress:)];
+    self.pagerGestures = @[ tap, press ];
     self.opened = YES;
+    [self buildForTurn:[self savedSettings].pageTurn];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(saveNow)
                                                  name:UIApplicationWillResignActiveNotification
@@ -157,8 +235,12 @@ static const CGFloat kPageSpacing = 12;
     if (!self.opened)
         return;
     CGFloat width = self.view.bounds.size.width;
-    if (!self.layout || self.contentView.bounds.size.width != width)
+    if (self.pager) {
+        if (self.pager.viewControllers.count == 0)
+            [self showPagedPage:self.currentPage];
+    } else if (!self.layout || self.contentView.bounds.size.width != width) {
         [self layOutForWidth:width];
+    }
     self.pageLabel.frame =
         CGRectMake((width - 120) / 2, self.view.bounds.size.height - 34, 120, 22);
 }
@@ -201,6 +283,10 @@ static const CGFloat kPageSpacing = 12;
 }
 
 - (void)scrollToPage:(NSUInteger)page fraction:(double)fraction {
+    if (self.pager) {
+        [self showPagedPage:page];
+        return;
+    }
     page = MIN(page, self.layout.pageCount - 1);
     CGFloat y = [self.layout topOfPage:page] + fraction * [self.layout heightOfPage:page];
     CGFloat maxY = MAX(0, self.scrollView.contentSize.height - self.scrollView.bounds.size.height);
@@ -210,6 +296,8 @@ static const CGFloat kPageSpacing = 12;
 
 /// Shows the pages on screen (and one either side), and decides what to draw next.
 - (void)updateVisiblePages {
+    if (self.pager)
+        return;
     CGFloat zoom = self.scrollView.zoomScale;
     CGFloat top = self.scrollView.contentOffset.y / zoom;
     CGFloat bottom = top + self.scrollView.bounds.size.height / zoom;
@@ -368,9 +456,7 @@ static const CGFloat kPageSpacing = 12;
     NSError *error = nil;
     if (![self.store save:&error])
         NSLog(@"RD could not save bookmarks: %@", error);
-    UIImageView *view = self.pageViews[@(page)];
-    if (view)
-        [self updateRibbonOnPageView:view page:page];
+    [self refreshPage:page];
 }
 
 // ---- note pins ----
@@ -405,7 +491,8 @@ static const NSInteger kPinTag = 452;
 }
 
 - (void)refreshPage:(NSUInteger)page {
-    UIImageView *view = self.pageViews[@(page)];
+    UIImageView *view =
+        self.pager ? [[self.pageControllers objectForKey:@(page)] paper] : self.pageViews[@(page)];
     if (view) {
         [self updatePinsOnPageView:view page:page];
         [self updateRibbonOnPageView:view page:page];
@@ -422,12 +509,27 @@ static const NSInteger kPinTag = 452;
 - (void)handlePress:(UILongPressGestureRecognizer *)press {
     if (press.state != UIGestureRecognizerStateBegan)
         return;
-    CGPoint point = [press locationInView:self.contentView];
-    NSUInteger page = [self.layout pageAtY:point.y];
-    double top = [self.layout topOfPage:page], height = [self.layout heightOfPage:page];
-    if (point.y > top + height)
-        return; // in the gap between pages
-    double x = point.x / self.contentView.bounds.size.width, y = (point.y - top) / height;
+    NSUInteger page;
+    double x, y;
+    if (self.pager) {
+        RDPDFPageController *controller = self.pager.viewControllers.firstObject;
+        CGPoint point = [press locationInView:controller.paper];
+        CGSize size = controller.paper.bounds.size;
+        if (!controller || point.x < 0 || point.y < 0 || point.x > size.width ||
+            point.y > size.height)
+            return; // off the page
+        page = controller.page;
+        x = point.x / size.width;
+        y = point.y / size.height;
+    } else {
+        CGPoint point = [press locationInView:self.contentView];
+        page = [self.layout pageAtY:point.y];
+        double top = [self.layout topOfPage:page], height = [self.layout heightOfPage:page];
+        if (point.y > top + height)
+            return; // in the gap between pages
+        x = point.x / self.contentView.bounds.size.width;
+        y = (point.y - top) / height;
+    }
     __weak typeof(self) weakSelf = self;
     [self
         editNoteTitled:[NSString stringWithFormat:@"Page %lu", (unsigned long)page + 1]
@@ -625,7 +727,7 @@ static const NSInteger kDetailTag = 453;
     UIAlertController *alert = [UIAlertController
         alertControllerWithTitle:@"Go to Page"
                          message:[NSString stringWithFormat:@"1 to %lu",
-                                                            (unsigned long)self.layout.pageCount]
+                                                            (unsigned long)self.pageSizes.count]
                   preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.keyboardType = UIKeyboardTypeNumberPad;
@@ -663,10 +765,238 @@ static const NSInteger kDetailTag = 453;
                         }];
 }
 
+// ---- curl and slide ----
+
+- (RDReaderSettings *)savedSettings {
+    return [RDReaderSettings settingsFromDictionary:[[NSUserDefaults standardUserDefaults]
+                                                        dictionaryForKey:kSettingsKey]];
+}
+
+- (void)chooseTurn:(UIBarButtonItem *)button {
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:@"Page turn"
+                                            message:nil
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray *names = @[ @"Curl", @"Slide", @"Scroll" ];
+    RDPageTurn now = [self savedSettings].pageTurn;
+    __weak typeof(self) weakSelf = self;
+    for (NSUInteger i = 0; i < names.count; i++) {
+        NSString *title = i == now ? [names[i] stringByAppendingString:@" ✓"] : names[i];
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+                                                    [weakSelf changeTurn:i];
+                                                }]];
+    }
+    sheet.popoverPresentationController.barButtonItem = button;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)changeTurn:(RDPageTurn)turn {
+    RDReaderSettings *settings = [self savedSettings];
+    if (settings.pageTurn == turn)
+        return;
+    settings.pageTurn = turn;
+    [[NSUserDefaults standardUserDefaults] setObject:settings.dictionaryRepresentation
+                                              forKey:kSettingsKey];
+    [self.navigationController setNavigationBarHidden:YES animated:YES];
+    [self buildForTurn:turn];
+}
+
+/// Switches between the column (Scroll) and the pager (Curl, Slide), keeping the page.
+- (void)buildForTurn:(RDPageTurn)turn {
+    NSUInteger page = self.currentPage;
+    if (self.pager) {
+        [self.pager willMoveToParentViewController:nil];
+        [self.pager.view removeFromSuperview];
+        [self.pager removeFromParentViewController];
+        self.pager = nil;
+    }
+    [self.pictures removeAllObjects]; // drawn for the other way of showing pages
+    [self.pending removeAllObjects];
+    if (turn == RDPageTurnScroll) {
+        self.scrollView.hidden = NO;
+        self.layout = nil; // laid out again on the next layout pass
+        [self.view setNeedsLayout];
+        return;
+    }
+    [self removeDetails];
+    for (UIView *view in self.pageViews.allValues)
+        [view removeFromSuperview];
+    [self.pageViews removeAllObjects];
+    self.scrollView.hidden = YES;
+    self.pager = [[UIPageViewController alloc]
+        initWithTransitionStyle:turn == RDPageTurnCurl ? UIPageViewControllerTransitionStylePageCurl
+                                                       : UIPageViewControllerTransitionStyleScroll
+          navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
+                        options:@{UIPageViewControllerOptionInterPageSpacingKey : @(kPageSpacing)}];
+    self.pager.dataSource = self;
+    self.pager.delegate = self;
+    [self addChildViewController:self.pager];
+    self.pager.view.frame = self.view.bounds;
+    self.pager.view.autoresizingMask =
+        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view insertSubview:self.pager.view belowSubview:self.pageLabel];
+    [self.pager didMoveToParentViewController:self];
+    // Our tap decides: edges turn, the middle shows the bar.
+    for (UIGestureRecognizer *recognizer in self.pager.gestureRecognizers)
+        if ([recognizer isKindOfClass:[UITapGestureRecognizer class]])
+            recognizer.enabled = NO;
+    for (UIGestureRecognizer *recognizer in self.pagerGestures)
+        [self.pager.view addGestureRecognizer:recognizer];
+    self.currentPage = page;
+    self.currentFraction = 0;
+    if (self.view.window)
+        [self showPagedPage:page];
+}
+
+- (RDPDFPageController *)controllerForPage:(NSUInteger)page {
+    RDPDFPageController *controller = [[RDPDFPageController alloc] init];
+    controller.page = page;
+    NSArray *size = self.pageSizes[page];
+    controller.pageSize = CGSizeMake([size[0] doubleValue], [size[1] doubleValue]);
+    controller.view.frame = self.view.bounds;
+    [controller.view layoutIfNeeded];
+    controller.paper.frame = [RDPDFPageController fit:controller.pageSize in:self.view.bounds.size];
+    UIImage *picture = [self.pictures objectForKey:@(page)];
+    if (CGSizeEqualToSize(picture.size, controller.paper.bounds.size))
+        controller.paper.image = picture;
+    [self updateRibbonOnPageView:controller.paper page:page];
+    [self updatePinsOnPageView:controller.paper page:page];
+    [self.pageControllers setObject:controller forKey:@(page)];
+    [self drawPagedPage:page size:controller.paper.bounds.size];
+    return controller;
+}
+
+- (void)showPagedPage:(NSUInteger)page {
+    page = MIN(page, self.pageSizes.count - 1);
+    [self.pager setViewControllers:@[ [self controllerForPage:page] ]
+                         direction:UIPageViewControllerNavigationDirectionForward
+                          animated:NO
+                        completion:nil];
+    [self pagedMovedTo:page];
+}
+
+- (void)pagedMovedTo:(NSUInteger)page {
+    self.currentPage = page;
+    self.currentFraction = 0;
+    self.pageLabel.text = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)page + 1,
+                                                     (unsigned long)self.pageSizes.count];
+    // The pages either side, ready before they are turned to.
+    if (page + 1 < self.pageSizes.count)
+        [self drawPagedPage:page + 1 size:[self fittedSizeOfPage:page + 1]];
+    if (page > 0)
+        [self drawPagedPage:page - 1 size:[self fittedSizeOfPage:page - 1]];
+    [self saveNow];
+}
+
+- (CGSize)fittedSizeOfPage:(NSUInteger)page {
+    NSArray *size = self.pageSizes[page];
+    return [RDPDFPageController fit:CGSizeMake([size[0] doubleValue], [size[1] doubleValue])
+                                 in:self.view.bounds.size]
+        .size;
+}
+
+/// Draws a page for the pager unless it is drawn or queued: quickly first, then sharp if the quick
+/// one was cheap.
+- (void)drawPagedPage:(NSUInteger)page size:(CGSize)size {
+    UIImage *picture = [self.pictures objectForKey:@(page)];
+    BOOL haveFast = CGSizeEqualToSize(picture.size, size);
+    if ((haveFast && picture.scale > 1) || [self.pending containsObject:@(page)] || size.width < 1)
+        return;
+    // A page too slow to draw sharp stays quick, as in the column.
+    if (haveFast && [self.fastSeconds[@(page)] doubleValue] >= RDPDFCheapPageSeconds)
+        return;
+    [self.pending addObject:@(page)];
+    CGFloat sharp = [UIScreen mainScreen].scale;
+    CGPDFDocumentRef document = CGPDFDocumentRetain(self.document);
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(self.renderQueue, ^{
+        CGPDFPageRef pdfPage = CGPDFDocumentGetPage(document, page + 1);
+        if (!haveFast) {
+            CFTimeInterval start = CACurrentMediaTime();
+            UIImage *fast = RDRenderPDFPage(pdfPage, size, 1);
+            CFTimeInterval took = CACurrentMediaTime() - start;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                weakSelf.fastSeconds[@(page)] = @(took);
+                [weakSelf didDrawPagedPage:page picture:fast];
+            });
+            if (took >= RDPDFCheapPageSeconds) {
+                CGPDFDocumentRelease(document);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [weakSelf.pending removeObject:@(page)];
+                });
+                return;
+            }
+        }
+        UIImage *picture = RDRenderPDFPage(pdfPage, size, sharp);
+        CGPDFDocumentRelease(document);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf didDrawPagedPage:page picture:picture];
+            [weakSelf.pending removeObject:@(page)];
+        });
+    });
+}
+
+- (void)didDrawPagedPage:(NSUInteger)page picture:(UIImage *)picture {
+    if (!self.pager)
+        return;
+    NSUInteger cost =
+        (NSUInteger)(picture.size.width * picture.size.height * picture.scale * picture.scale * 4);
+    [self.pictures setObject:picture forKey:@(page) cost:cost];
+    UIImageView *paper = [(RDPDFPageController *)[self.pageControllers objectForKey:@(page)] paper];
+    if (CGSizeEqualToSize(paper.bounds.size, picture.size))
+        paper.image = picture;
+}
+
+- (UIViewController *)pageViewController:(UIPageViewController *)pageViewController
+      viewControllerBeforeViewController:(UIViewController *)viewController {
+    NSUInteger page = [(RDPDFPageController *)viewController page];
+    return page > 0 ? [self controllerForPage:page - 1] : nil;
+}
+
+- (UIViewController *)pageViewController:(UIPageViewController *)pageViewController
+       viewControllerAfterViewController:(UIViewController *)viewController {
+    NSUInteger page = [(RDPDFPageController *)viewController page];
+    return page + 1 < self.pageSizes.count ? [self controllerForPage:page + 1] : nil;
+}
+
+- (void)pageViewController:(UIPageViewController *)pageViewController
+         didFinishAnimating:(BOOL)finished
+    previousViewControllers:(NSArray<UIViewController *> *)previousViewControllers
+        transitionCompleted:(BOOL)completed {
+    if (completed)
+        [self pagedMovedTo:[(RDPDFPageController *)
+                                   pageViewController.viewControllers.firstObject page]];
+}
+
+- (void)pagedTap:(UITapGestureRecognizer *)tap {
+    CGFloat x = [tap locationInView:self.view].x, width = self.view.bounds.size.width;
+    NSUInteger page = self.currentPage;
+    BOOL back = x<width * kTurnZone, forward = x> width * (1 - kTurnZone);
+    if (!back && !forward) {
+        [self toggleBar];
+        return;
+    }
+    if ((back && page == 0) || (forward && page + 1 >= self.pageSizes.count) || self.pagedTurning)
+        return;
+    NSUInteger next = forward ? page + 1 : page - 1;
+    self.pagedTurning = YES;
+    __weak typeof(self) weakSelf = self;
+    [self.pager setViewControllers:@[ [self controllerForPage:next] ]
+                         direction:forward ? UIPageViewControllerNavigationDirectionForward
+                                           : UIPageViewControllerNavigationDirectionReverse
+                          animated:YES
+                        completion:^(BOOL finished) {
+                            weakSelf.pagedTurning = NO;
+                            [weakSelf pagedMovedTo:next];
+                        }];
+}
+
 // ---- saving ----
 
 - (void)saveNow {
-    if (!self.opened || !self.layout)
+    if (!self.opened || self.pageSizes.count == 0)
         return;
     self.store.position =
         [RDLocation locationWithSpineIndex:self.currentPage
@@ -674,7 +1004,7 @@ static const NSInteger kDetailTag = 453;
     NSError *error = nil;
     if (![self.store save:&error])
         NSLog(@"RD could not save the reading position: %@", error);
-    double progress = (self.currentPage + self.currentFraction) / self.layout.pageCount;
+    double progress = (self.currentPage + self.currentFraction) / self.pageSizes.count;
     [self.library recordReadingOfBook:self.book
                              progress:progress
                                    at:[[NSDate date] timeIntervalSince1970]];
