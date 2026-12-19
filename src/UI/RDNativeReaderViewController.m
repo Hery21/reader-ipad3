@@ -5,6 +5,7 @@
 #import "RDEPUBPackage.h"
 #import "RDLocation.h"
 #import "RDReaderSettings.h"
+#import "RDSettingsViewController.h"
 #import "RDTextPageView.h"
 #import "RDZipArchive.h"
 #import <QuartzCore/QuartzCore.h>
@@ -134,11 +135,16 @@ static const NSUInteger kChaptersKept = 4;
     tap.delegate = self;
     [self.pager.view addGestureRecognizer:tap];
 
-    self.navigationItem.rightBarButtonItem =
+    self.navigationItem.rightBarButtonItems = @[
+        [[UIBarButtonItem alloc] initWithTitle:@"Aa"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(showSettings:)],
         [[UIBarButtonItem alloc] initWithTitle:@"Contents"
                                          style:UIBarButtonItemStylePlain
                                         target:self
-                                        action:@selector(showContents)];
+                                        action:@selector(showContents)]
+    ];
 
     RDLocation *saved = self.store.position;
     self.anchor = saved && saved.spineIndex < self.package.spine.count
@@ -396,6 +402,38 @@ static const NSUInteger kChaptersKept = 4;
         [[UINavigationController alloc] initWithRootViewController:contents];
     navigation.modalPresentationStyle = UIModalPresentationFormSheet;
     [self presentViewController:navigation animated:YES completion:nil];
+}
+
+- (void)showSettings:(UIBarButtonItem *)button {
+    __weak typeof(self) weakSelf = self;
+    RDSettingsViewController *settings =
+        [[RDSettingsViewController alloc] initWithSettings:self.settings
+                                                  onChange:^(RDReaderSettings *changed) {
+                                                      [weakSelf applySettings:changed];
+                                                  }];
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:settings];
+    // A popover, so the page can be seen changing behind it.
+    navigation.modalPresentationStyle = UIModalPresentationPopover;
+    navigation.popoverPresentationController.barButtonItem = button;
+    [self presentViewController:navigation animated:YES completion:nil];
+}
+
+- (void)applySettings:(RDReaderSettings *)settings {
+    BOOL relayout = ![settings.layoutKey isEqualToString:self.settings.layoutKey];
+    self.settings = settings;
+    [[NSUserDefaults standardUserDefaults] setObject:settings.dictionaryRepresentation
+                                              forKey:kSettingsKey];
+    if (!relayout)
+        return; // brightness only, already applied by the panel
+    // Pages laid out for the old look are useless. Anything already queued finishes first (the
+    // queue is serial), so nothing stale survives this.
+    dispatch_sync(self.queue, ^{
+        [self.chapters removeAllObjects];
+        [self.chapterOrder removeAllObjects];
+    });
+    // The anchor does not move, so A+ then A- comes back to the same page.
+    [self showAnchorAnimated:NO];
 }
 
 - (void)goToEntry:(RDEPUBTOCEntry *)entry {
