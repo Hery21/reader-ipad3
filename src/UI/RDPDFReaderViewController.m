@@ -1,5 +1,7 @@
 #import "RDPDFReaderViewController.h"
 #import "RDAnnotationStore.h"
+#import "RDAnnotationsViewController.h"
+#import "RDNoteViewController.h"
 #import "RDPDFDrawPlan.h"
 #import "RDPDFLayout.h"
 #import "RDPDFPagesViewController.h"
@@ -93,6 +95,9 @@ static const CGFloat kPageSpacing = 12;
     [self.scrollView
         addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self
                                                                      action:@selector(toggleBar)]];
+    [self.scrollView addGestureRecognizer:[[UILongPressGestureRecognizer alloc]
+                                              initWithTarget:self
+                                                      action:@selector(handlePress:)]];
 
     self.pageLabel = [[UILabel alloc] init];
     self.pageLabel.font = [UIFont systemFontOfSize:12];
@@ -115,7 +120,11 @@ static const CGFloat kPageSpacing = 12;
         [[UIBarButtonItem alloc] initWithTitle:@"Bookmark"
                                          style:UIBarButtonItemStylePlain
                                         target:self
-                                        action:@selector(toggleBookmark)]
+                                        action:@selector(toggleBookmark)],
+        [[UIBarButtonItem alloc] initWithTitle:@"Notes"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(showNotes)]
     ];
 
     RDLocation *saved = self.store.position;
@@ -227,7 +236,9 @@ static const CGFloat kPageSpacing = 12;
                                                           [self.layout heightOfPage:page])];
         view.backgroundColor = [UIColor whiteColor]; // a page still being drawn shows blank paper
         view.image = [self.pictures objectForKey:@(page)];
+        view.userInteractionEnabled = YES; // for its pins
         [self updateRibbonOnPageView:view page:page];
+        [self updatePinsOnPageView:view page:page];
         [self.contentView addSubview:view];
         self.pageViews[@(page)] = view;
     }
@@ -357,6 +368,142 @@ static const CGFloat kPageSpacing = 12;
     UIImageView *view = self.pageViews[@(page)];
     if (view)
         [self updateRibbonOnPageView:view page:page];
+}
+
+// ---- note pins ----
+
+static const NSInteger kPinTag = 452;
+
+/// Puts a button on the page for each of its pins, where it was placed.
+- (void)updatePinsOnPageView:(UIImageView *)view page:(NSUInteger)page {
+    for (UIView *subview in view.subviews)
+        if (subview.tag == kPinTag)
+            [subview removeFromSuperview];
+    for (RDPin *pin in [self.store pinsOnPage:page]) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        button.tag = kPinTag;
+        button.accessibilityIdentifier = pin.identifier;
+        button.frame = CGRectMake(pin.x * view.bounds.size.width - 14,
+                                  pin.y * view.bounds.size.height - 14, 28, 28);
+        button.autoresizingMask =
+            UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+            UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+        button.backgroundColor = [UIColor colorWithRed:1 green:0.82 blue:0.2 alpha:0.95];
+        button.layer.cornerRadius = 14;
+        button.layer.borderColor = [UIColor colorWithWhite:0.3 alpha:0.6].CGColor;
+        button.layer.borderWidth = 1;
+        [button setTitle:@"✎" forState:UIControlStateNormal];
+        [button setTitleColor:[UIColor colorWithWhite:0.15 alpha:1] forState:UIControlStateNormal];
+        [button addTarget:self
+                      action:@selector(pinTapped:)
+            forControlEvents:UIControlEventTouchUpInside];
+        [view addSubview:button];
+    }
+}
+
+- (void)refreshPage:(NSUInteger)page {
+    UIImageView *view = self.pageViews[@(page)];
+    if (view) {
+        [self updatePinsOnPageView:view page:page];
+        [self updateRibbonOnPageView:view page:page];
+    }
+}
+
+- (void)saveMarks {
+    NSError *error = nil;
+    if (![self.store save:&error])
+        NSLog(@"RD could not save bookmarks and pins: %@", error);
+}
+
+/// Holding a spot on a page pins a note there.
+- (void)handlePress:(UILongPressGestureRecognizer *)press {
+    if (press.state != UIGestureRecognizerStateBegan)
+        return;
+    CGPoint point = [press locationInView:self.contentView];
+    NSUInteger page = [self.layout pageAtY:point.y];
+    double top = [self.layout topOfPage:page], height = [self.layout heightOfPage:page];
+    if (point.y > top + height)
+        return; // in the gap between pages
+    double x = point.x / self.contentView.bounds.size.width, y = (point.y - top) / height;
+    __weak typeof(self) weakSelf = self;
+    [self
+        editNoteTitled:[NSString stringWithFormat:@"Page %lu", (unsigned long)page + 1]
+                  text:@""
+                onSave:^(NSString *text) {
+                    if (![text
+                             stringByTrimmingCharactersInSet:[NSCharacterSet
+                                                                 whitespaceAndNewlineCharacterSet]]
+                             .length)
+                        return;
+                    [weakSelf.store addPinOnPage:page x:x y:y text:text];
+                    [weakSelf saveMarks];
+                    [weakSelf refreshPage:page];
+                }];
+}
+
+- (void)pinTapped:(UIButton *)button {
+    RDPin *pin = nil;
+    for (RDPin *candidate in self.store.pins)
+        if ([candidate.identifier isEqualToString:button.accessibilityIdentifier])
+            pin = candidate;
+    if (!pin)
+        return;
+    NSString *identifier = pin.identifier;
+    NSUInteger page = pin.page;
+    __weak typeof(self) weakSelf = self;
+    [self
+        editNoteTitled:[NSString stringWithFormat:@"Page %lu", (unsigned long)page + 1]
+                  text:pin.text
+                onSave:^(NSString *text) {
+                    // An emptied note takes its pin away.
+                    if ([text stringByTrimmingCharactersInSet:[NSCharacterSet
+                                                                  whitespaceAndNewlineCharacterSet]]
+                            .length)
+                        [weakSelf.store setText:text forPinWithIdentifier:identifier];
+                    else
+                        [weakSelf.store removePinWithIdentifier:identifier];
+                    [weakSelf saveMarks];
+                    [weakSelf refreshPage:page];
+                }];
+}
+
+- (void)editNoteTitled:(NSString *)title text:(NSString *)text onSave:(void (^)(NSString *))onSave {
+    RDNoteViewController *editor = [[RDNoteViewController alloc] initWithQuote:title
+                                                                          note:text
+                                                                        onSave:onSave];
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:editor];
+    navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    [self presentViewController:navigation animated:YES completion:nil];
+}
+
+- (void)showNotes {
+    __weak typeof(self) weakSelf = self;
+    RDAnnotationsViewController *list =
+        [[RDAnnotationsViewController alloc] initWithAnnotations:self.store.pdfMarksInPageOrder
+            contents:nil
+            onSelect:^(RDLocation *location) {
+                // A pin's place is how far down its page it is; show a little above it.
+                double fraction = MAX(0, location.offset / 1000.0 - 0.1);
+                [weakSelf scrollToPage:location.spineIndex fraction:fraction];
+                [weakSelf saveNow];
+            }
+            onDelete:^(id mark) {
+                NSUInteger page = 0;
+                if ([mark isKindOfClass:[RDPin class]]) {
+                    page = [(RDPin *)mark page];
+                    [weakSelf.store removePinWithIdentifier:[mark identifier]];
+                } else {
+                    page = [(RDBookmark *)mark location].spineIndex;
+                    [weakSelf.store removeBookmarkWithIdentifier:[mark identifier]];
+                }
+                [weakSelf saveMarks];
+                [weakSelf refreshPage:page];
+            }];
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:list];
+    navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    [self presentViewController:navigation animated:YES completion:nil];
 }
 
 - (void)showPages {
