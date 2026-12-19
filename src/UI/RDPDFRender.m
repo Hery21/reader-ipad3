@@ -6,12 +6,13 @@ CGSize RDPDFPageSize(CGPDFPageRef page) {
     return rotation ? CGSizeMake(box.size.height, box.size.width) : box.size;
 }
 
-UIImage *RDRenderPDFPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
+UIImage *RDRenderPDFPageRegion(CGPDFPageRef page, CGSize size, CGRect region, CGFloat scale) {
     CGSize pageSize = RDPDFPageSize(page);
-    UIGraphicsBeginImageContextWithOptions(size, YES, scale);
+    UIGraphicsBeginImageContextWithOptions(region.size, YES, scale);
     CGContextRef context = UIGraphicsGetCurrentContext();
     CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-    CGContextFillRect(context, CGRectMake(0, 0, size.width, size.height));
+    CGContextFillRect(context, CGRectMake(0, 0, region.size.width, region.size.height));
+    CGContextTranslateCTM(context, -region.origin.x, -region.origin.y);
     CGContextTranslateCTM(context, 0, size.height);
     CGContextScaleCTM(context, 1, -1);
     CGContextScaleCTM(context, size.width / pageSize.width, size.height / pageSize.height);
@@ -25,4 +26,8 @@ UIImage *RDRenderPDFPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return image;
+}
+
+UIImage *RDRenderPDFPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
+    return RDRenderPDFPageRegion(page, size, CGRectMake(0, 0, size.width, size.height), scale);
 }
