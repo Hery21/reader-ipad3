@@ -14,6 +14,8 @@ static NSString *const kSettingsKey = @"RDReaderSettings";
 static const CGFloat kTopMargin = 48, kBottomMargin = 48;
 /// Laid-out chapters kept: the current one and its neighbours, plus one spare.
 static const NSUInteger kChaptersKept = 4;
+/// The share of the width at each side that turns the page when tapped.
+static const CGFloat kTurnZone = 0.2;
 
 @interface RDNativeReaderViewController ()
 @property (nonatomic, strong) RDLibrary *library;
@@ -130,8 +132,8 @@ static const NSUInteger kChaptersKept = 4;
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:self.pager.view];
     [self.pager didMoveToParentViewController:self];
-    // Our own tap decides: left third back, right third forward, middle shows the bar. The pager's
-    // edge taps would compete with it; its swipes stay.
+    // Our own tap decides: left fifth back, right fifth forward, the rest shows the bar. The
+    // pager's edge taps would compete with it; its swipes stay.
     for (UIGestureRecognizer *recognizer in self.pager.gestureRecognizers)
         if ([recognizer isKindOfClass:[UITapGestureRecognizer class]])
             recognizer.enabled = NO;
@@ -435,9 +437,9 @@ static const NSUInteger kChaptersKept = 4;
         return;
     }
     CGFloat x = [tap locationInView:self.view].x, width = self.view.bounds.size.width;
-    if (x < width / 3)
+    if (x < width * kTurnZone)
         [self turnForward:NO];
-    else if (x > width * 2 / 3)
+    else if (x > width * (1 - kTurnZone))
         [self turnForward:YES];
     else
         [self.navigationController
