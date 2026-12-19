@@ -168,67 +168,78 @@ Faint "‹" and "›" at the middle of the left and right edges, shown for 1.5 s
 6. **Chrome colour**: follow the reading theme (recommended) or always the library's light/dark.
 7. **Bar over text**: keep covering the first lines while shown (recommended) or push the text down.
 
-## 8. The PDF reader, redone (most of the books are PDFs)
+## 8. The PDF reader: the same reader, with separate pages (most books are PDFs)
 
-### 8.1 Why it looks different today
-- It was built separately (milestone M6) as a column of page pictures on a plain scroll view, with the
-  system navigation bar and a flat grey backdrop (#595959): the stock "document viewer" look.
-- The EPUB reader draws its own text, so the reading themes (Sepia, Night...) apply to it. A PDF is
-  fixed pictures of pages: nothing about them is themed, so it stays white on grey in every theme.
-- Text size, spacing, margins and font cannot apply to a PDF (the layout is fixed); the Aa panel is not
-  even offered there.
-- The PDF panel in the generated reference (grey backdrop, white page) came from my image prompt, which
-  asked for exactly that, so it looks like Adobe/Chrome. It should be regenerated (prompt in the chat).
-- Features: EPUBs have selection, five highlight colours, notes; PDFs have only page bookmarks and
-  yellow pins. For a library that is mostly PDFs this is the biggest gap in feel.
+### 8.1 Requirement
+Exactly like the EPUB reader (same bar, icons, themes, tools, panels, menus, notes, highlights,
+page turns). The only difference: the vertical scroll shows separate pages (sheets), not one
+continuous column of text. All features and all six themes.
 
-### 8.2 Principle
-Same bar, same themes, same colours, same tools, same panels as the EPUB reader. Only what a fixed
-layout cannot do is left out (size, spacing, margins, font).
+### 8.2 Why it looks and works differently today
+- Built separately (milestone M6): a column of page pictures, a flat grey backdrop (#595959), the
+  system navigation bar. The stock document-viewer look.
+- The pages are pictures, so the reading themes cannot reach them (white on grey in every theme).
+- The reader knows nothing about the *words* on a page, so it has no selection, highlights, Define,
+  Copy, or quotes in Notes: only page bookmarks and pins.
+- The generated PDF mockup came from my prompt asking for a grey backdrop and a white page.
 
-### 8.3 What it becomes
-- **Backdrop** = the reading theme's paper, a touch deeper (about 4% darker) so each page reads as a
-  sheet; the page is a sheet with 6 pt corners and a 1 pt hairline border (theme border colour), no
-  shadow; 16 pt between pages in the scroll.
-- **Page tone**: the theme is applied to the page picture itself, in the drawing step
-  (`RDRenderPDFPageRegion`, blend modes in the bitmap context, no extra cost per frame):
-  White = as is; Sepia and Gray = the page multiplied by the paper colour (white becomes cream, ink
-  stays); Dark, Black, Night = the page inverted and then fitted to the theme's paper and ink (white
-  becomes the paper, black becomes the ink). Limit: photos invert too in the dark themes. Cached
-  pictures are filed per theme; changing theme redraws the pages on screen (old picture shown until
-  the new one is ready).
-- **Bar**: the same `RDReaderBar`. Buttons: **Aa** (panel: Theme, Brightness, Page turn, and two PDF
-  options: Trim margins, Fit width / Fit page), **Pages**, **Go to Page**, **Highlighter**, Bookmark,
-  Notes; "Turn" moves into the Aa panel's Page turn row. Subtitle "Page 204 of 311".
-- **Page scrubber** at the bottom while the bar is shown: a thin track (accent fill) with a draggable
-  knob; dragging shows a bubble with the page number and a small thumbnail of that page, and jumps
-  there on release. It replaces the small "204 / 311" pill, which stays as a brief label while scrolling.
-- **Marker highlights** (new): with the Highlighter on, dragging a finger along the text draws a
-  translucent marker stroke (about 16 pt thick, multiply blend, the five colours), straightened when
-  nearly horizontal. Stored per page as strokes in page-relative coordinates, so they survive zoom and
-  rotation. Tapping a stroke shows the same floating capsule as the EPUB reader (Note | Remove | colour
-  dots). They appear in Notes with a colour dot, a small picture of the marked area (drawn from the
-  page) and "p. 204". PDFs have no text selection on iOS 9 (no PDFKit), so a stroke marks an area, not
-  words: no Define or Copy, and no search by quote. Reading the text itself from a PDF could come
-  later but is unreliable for scanned books.
-- **Pins**: kept, restyled (round accent pin with a pencil); a tap shows a callout with the note text
-  and an Edit button, then the editor, as in 4.7's earlier plan.
-- **Trim margins** (optional): many book PDFs have wide white margins, so the text is small on an iPad.
-  Find each page's content box (look at a small drawing of the page, cached) and fit that to the width.
-  The box-finding is pure arithmetic on pixel bytes, so it is tested on the host first.
-- Curl and Slide page turns stay; each page in them is the same themed sheet.
+### 8.3 What "the same" needs: a text layer
+Everything word-based needs each page's text with the position of every character. iOS 9 has no
+PDFKit. The two sample PDFs do have real text (checked with `pdftotext`: *The Broken Buddha* reads
+cleanly; *Architecture: Form, Space and Order* too, except one font with no Unicode map, whose words
+would not extract), so a text layer is feasible. Scanned PDFs (pictures only) have none: they keep
+pins, bookmarks and themes, but no word selection or reflow.
 
-### 8.4 Build order for the PDF side (after step 1, the shared bar)
-- **P1 Look**: themed backdrop, sheet pages, page tone per theme (+ cache key), Aa panel for PDFs, bar.
-- **P2 Scrubber** with the page bubble and thumbnail.
-- **P3 Marker highlights**: Core store and tests first (strokes per page), then drawing, the highlighter
-  mode, the menu, Notes rows with the area picture.
-- **P4 Trim margins** (Core box-finder, tests first) and Fit page.
-- **P5 Pin callout.**
+### 8.4 Feature by feature (PDF page view)
+| Feature | In the PDF reader |
+|---|---|
+| Bar, icons, edge hints, ribbon, page label, squash buttons | Same (shared `RDReaderBar`) |
+| Six reading themes | Page tone applied in the drawing step: White as is; Sepia/Gray = page multiplied by the paper colour; Dark/Black/Night = page inverted and fitted to the theme's paper and ink. Backdrop = the theme's paper, a touch deeper; each page a sheet (6 pt corners, hairline border, no shadow). |
+| Page turn: Curl / Slide / Scroll | Same. Scroll = the stack of separate sheets, 16 pt apart (the one stated difference). |
+| Select text, handles, floating menu | Through the text layer: long press picks a word, drag by words, same capsule: Highlight, Note, Define, Copy, five colour dots |
+| Highlights (5 colours), highlighter mode | By words through the text layer; drawn as rounded bands on the page |
+| Notes, notes list | Quote text, note, colour dot, "p. 204"; Delete swipe; bookmarks |
+| Contents | The PDF's own outline when it has one (many books do); else a list of pages |
+| Bookmarks, reading place, library card ("Page 204 of 311", "107 pages left") | Same |
+| Pins with a callout | Kept (also the only note tool on scanned pages) |
+| Settings panel | Theme, Brightness, Page turn: same. Text size, line spacing, margins, font cannot change a fixed layout: **pinch zoom** instead, plus Trim margins and Fit width / Fit page, and the **Reflow** switch below |
+| Page scrubber with thumbnail bubble | PDF extra: useful in 300-page books |
 
-### 8.5 PDF decisions
-1. **Page tone in the dark themes**: invert whole pages (recommended, simple), or only offer it as an
-   "Invert pages" switch.
-2. **Marker highlights**: build them (recommended, P3) or leave PDFs without highlights.
-3. **Trim margins**: yes (recommended; likely the biggest comfort gain for book PDFs) or later.
-4. **Scrubber thumbnail**: with a preview picture (recommended) or number only.
+### 8.5 Reflow view: the way to be literally identical
+A switch in the Aa panel, "Reflow text". The PDF's text is rebuilt as paragraphs and chapters and
+shown by the EPUB reader itself (same TextKit pages, text size, spacing, margins, fonts, themes and
+every tool). The original layout is one tap away. Rebuilding needs: lines joined into paragraphs,
+hyphenated words joined, running headers, footers and page numbers dropped, column order, chapters
+from the outline (or fixed runs of pages without one). Limits: tables, figures, maths and multi-column
+layouts reflow poorly; scanned PDFs cannot. Highlights are stored against the extracted text (page +
+position), so they show in both views.
+
+### 8.6 Getting text out of a PDF on iOS 9
+- **A. Our own extractor** on `CGPDFScanner` plus our own font and Unicode-map handling. No new
+  library or licence; but fonts, encodings and odd files are ours to get right, and it is the least
+  reliable on strange PDFs.
+- **B. MuPDF as a static library** (C, AGPLv3: fine for a personal app that is not distributed; sharing
+  the app would mean offering its source). Gives character boxes, the outline, and fast rendering. It
+  must be built for armv7 / iOS 9 with the Theos clang (it is portable C; the source tarball is about
+  50-60 MB and bundles its own dependencies) and adds roughly 8-12 MB to the app.
+- **Recommended: B, after a one-session spike**: build it, extract a page of each sample PDF on the
+  iPad, measure time on the A5X and the size. If the spike fails, fall back to A. Either way the logic
+  that is ours (word ranges, paragraph rebuilding, anchoring highlights, outline to chapters) is
+  Foundation-only, host-tested, and sits behind a small interface so the extractor can be swapped.
+
+### 8.7 Build order for the PDF side
+- **P0 Spike**: text out of the two sample PDFs on the iPad (timing, accuracy, size).
+- **P1 Look** (after the shared bar): themed backdrop, sheet pages, page tone per theme, the PDF Aa panel.
+- **P2 Text layer in the page view**: word hit-testing, selection, handles, floating menu, highlights,
+  highlighter mode, Define and Copy, quotes in Notes.
+- **P3 Scrubber and outline contents.**
+- **P4 Reflow view.**
+- **P5 Trim margins, Fit page, pin callout.**
+(The freehand marker strokes planned earlier are dropped, except possibly as a fallback for scanned
+pages.)
+
+### 8.8 PDF decisions
+1. **Text layer**: spike MuPDF first (recommended; needs a source download), or write our own (A).
+2. **Reflow view**: yes, after P2 (recommended), or never.
+3. **Dark themes**: invert whole pages (recommended) or add an "Invert pages" switch.
+4. **Scrubber thumbnail**: with a preview picture (recommended) or the page number only.
