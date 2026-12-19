@@ -35,6 +35,24 @@
     [self setNeedsDisplay];
 }
 
+- (void)setBookmarked:(BOOL)bookmarked {
+    _bookmarked = bookmarked;
+    [self setNeedsDisplay];
+}
+
+- (void)drawRibbon {
+    CGFloat x = self.bounds.size.width - 56, width = 22, height = 40;
+    UIBezierPath *ribbon = [UIBezierPath bezierPath];
+    [ribbon moveToPoint:CGPointMake(x, 0)];
+    [ribbon addLineToPoint:CGPointMake(x + width, 0)];
+    [ribbon addLineToPoint:CGPointMake(x + width, height)];
+    [ribbon addLineToPoint:CGPointMake(x + width / 2, height - 8)];
+    [ribbon addLineToPoint:CGPointMake(x, height)];
+    [ribbon closePath];
+    [[UIColor colorWithRed:0.85 green:0.25 blue:0.25 alpha:1] setFill];
+    [ribbon fill];
+}
+
 - (void)setHighlights:(NSArray<RDHighlight *> *)highlights {
     _highlights = [highlights copy];
     [self setNeedsDisplay];
@@ -192,6 +210,8 @@ static UIColor *HighlightColor(NSUInteger index) {
     [layoutManager drawBackgroundForGlyphRange:glyphs atPoint:self.textOrigin];
     [layoutManager drawGlyphsForGlyphRange:glyphs atPoint:self.textOrigin];
     [self drawNoteIcons];
+    if (self.bookmarked)
+        [self drawRibbon];
 
     NSDictionary *attributes = @{
         NSFontAttributeName : [UIFont systemFontOfSize:12],

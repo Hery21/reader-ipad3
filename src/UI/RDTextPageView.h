@@ -17,6 +17,8 @@
 
 /// Characters (indexes into the chapter's flow) shown as selected; length 0 for none.
 @property (nonatomic) NSRange selection;
+/// Whether this page holds a bookmark (a ribbon is drawn at the top).
+@property (nonatomic) BOOL bookmarked;
 /// The selection's colour; nil for the usual blue (the highlighter shows its own colour).
 @property (nonatomic, strong) UIColor *selectionColor;
 /// Highlight colour `index` (0...4: yellow, green, blue, pink, orange) as drawn on the page.
