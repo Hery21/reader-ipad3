@@ -612,18 +612,23 @@ static BOOL LoadRecords(NSDictionary *dictionary, NSString *key, NSMutableArray 
 }
 
 - (NSArray *)pdfMarksInPageOrder {
-    // Both lists are already in order (pins by page, then top to bottom): merge them.
+    // The three lists are each in order already (highlights by page then position, bookmarks by
+    // page, pins by page then top to bottom): merge them, and on one page the bookmark comes first,
+    // then the highlights, then the pins.
     NSMutableArray *all = [NSMutableArray array];
-    NSUInteger p = 0, b = 0;
-    while (p < _pins.count || b < _bookmarks.count) {
-        RDPin *pin = p < _pins.count ? [_pins objectAtIndex:p] : nil;
-        RDBookmark *bookmark = b < _bookmarks.count ? [_bookmarks objectAtIndex:b] : nil;
-        if (bookmark && (!pin || bookmark.location.spineIndex <= pin.page)) {
-            [all addObject:bookmark];
-            b++;
+    NSUInteger h = 0, b = 0, p = 0;
+    while (h < _highlights.count || b < _bookmarks.count || p < _pins.count) {
+        NSUInteger bookmarkPage =
+            b < _bookmarks.count ? [[_bookmarks objectAtIndex:b] location].spineIndex : NSNotFound;
+        NSUInteger highlightPage =
+            h < _highlights.count ? [[_highlights objectAtIndex:h] spineIndex] : NSNotFound;
+        NSUInteger pinPage = p < _pins.count ? [[_pins objectAtIndex:p] page] : NSNotFound;
+        if (bookmarkPage <= highlightPage && bookmarkPage <= pinPage && b < _bookmarks.count) {
+            [all addObject:[_bookmarks objectAtIndex:b++]];
+        } else if (highlightPage <= pinPage && h < _highlights.count) {
+            [all addObject:[_highlights objectAtIndex:h++]];
         } else {
-            [all addObject:pin];
-            p++;
+            [all addObject:[_pins objectAtIndex:p++]];
         }
     }
     return all;

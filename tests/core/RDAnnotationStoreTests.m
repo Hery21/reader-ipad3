@@ -700,3 +700,33 @@ RDTest(pdfMarksAreBookmarksAndPinsInPageOrder) {
     RDAssertTrue([marks objectAtIndex:3] == lowOnTwo);
     RDAssertTrue([marks objectAtIndex:4] == five);
 }
+
+RDTest(pdfMarksPutAPagesHighlightsBetweenItsBookmarkAndItsPins) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDPin *pinOnTwo = [store addPinOnPage:2 x:0.5 y:0.5 text:@"pin"];
+    RDHighlight *secondOnTwo = Add(store, 2, 50, 60);
+    RDHighlight *firstOnTwo = Add(store, 2, 5, 9);
+    RDBookmark *markOnTwo = Mark(store, 2, 0);
+    RDHighlight *onOne = Add(store, 1, 1, 3);
+    RDPin *onThree = [store addPinOnPage:3 x:0.1 y:0.1 text:@"three"];
+    NSArray *marks = store.pdfMarksInPageOrder;
+    RDAssertEqualInt(6, marks.count);
+    RDAssertTrue([marks objectAtIndex:0] == onOne);
+    RDAssertTrue([marks objectAtIndex:1] == markOnTwo);
+    RDAssertTrue([marks objectAtIndex:2] == firstOnTwo);
+    RDAssertTrue([marks objectAtIndex:3] == secondOnTwo);
+    RDAssertTrue([marks objectAtIndex:4] == pinOnTwo);
+    RDAssertTrue([marks objectAtIndex:5] == onThree);
+}
+
+RDTest(pdfMarksKeepEverythingWhicheverListEndsFirst) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDBookmark *late = Mark(store, 4, 0);
+    RDPin *early = [store addPinOnPage:1 x:0.5 y:0.5 text:@"early"];
+    RDHighlight *last = Add(store, 9, 1, 2);
+    NSArray *marks = store.pdfMarksInPageOrder;
+    RDAssertEqualInt(3, marks.count);
+    RDAssertTrue([marks objectAtIndex:0] == early); // a pin before the first bookmark
+    RDAssertTrue([marks objectAtIndex:1] == late);
+    RDAssertTrue([marks objectAtIndex:2] == last); // a highlight after everything else
+}
