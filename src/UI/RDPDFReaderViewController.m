@@ -1311,8 +1311,8 @@ static const NSInteger kPinTag = 452;
 - (void)layOutScrubber {
     CGFloat width = self.view.bounds.size.width, height = self.view.bounds.size.height;
     self.scrubber.vertical = !self.pager;
-    self.scrubber.frame = self.pager ? CGRectMake(40, height - 76, width - 80, 44)
-                                     : CGRectMake(width - 64, 110, 44, MAX(160, height - 110 - 90));
+    self.scrubber.frame = self.pager ? CGRectMake(40, height - 50, width - 80, 32)
+                                     : CGRectMake(width - 38, 110, 32, MAX(160, height - 110 - 90));
 }
 
 - (void)colourScrubber {

@@ -1,7 +1,7 @@
 #import "RDPageScrubber.h"
 #import "RDScrub.h"
 
-static const CGFloat kInset = 24, kKnob = 28, kTrack = 4, kPreviewWidth = 84, kPreviewHeight = 112;
+static const CGFloat kInset = 16, kKnob = 18, kTrack = 3, kPreviewWidth = 84, kPreviewHeight = 112;
 
 @interface RDPageScrubber ()
 @property (nonatomic, strong) UIView *track, *fill, *knob, *bubble;
@@ -15,7 +15,7 @@ static const CGFloat kInset = 24, kKnob = 28, kTrack = 4, kPreviewWidth = 84, kP
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        self.layer.cornerRadius = 22;
+        self.layer.cornerRadius = 16;
         _track = [[UIView alloc] init];
         _track.layer.cornerRadius = kTrack / 2;
         [self addSubview:_track];
