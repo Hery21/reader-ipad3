@@ -611,6 +611,24 @@ static BOOL LoadRecords(NSDictionary *dictionary, NSString *key, NSMutableArray 
     return all;
 }
 
+- (NSArray *)pdfMarksInPageOrder {
+    // Both lists are already in order (pins by page, then top to bottom): merge them.
+    NSMutableArray *all = [NSMutableArray array];
+    NSUInteger p = 0, b = 0;
+    while (p < _pins.count || b < _bookmarks.count) {
+        RDPin *pin = p < _pins.count ? [_pins objectAtIndex:p] : nil;
+        RDBookmark *bookmark = b < _bookmarks.count ? [_bookmarks objectAtIndex:b] : nil;
+        if (bookmark && (!pin || bookmark.location.spineIndex <= pin.page)) {
+            [all addObject:bookmark];
+            b++;
+        } else {
+            [all addObject:pin];
+            p++;
+        }
+    }
+    return all;
+}
+
 - (RDBookmark *)bookmarkWithIdentifier:(NSString *)identifier {
     for (RDBookmark *bookmark in _bookmarks) {
         if ([bookmark.identifier isEqualToString:identifier])

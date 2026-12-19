@@ -684,3 +684,19 @@ RDTest(readingOrderComparesChaptersBeforeOffsets) {
     RDAssertTrue([all objectAtIndex:0] == earlier);
     RDAssertTrue([all objectAtIndex:1] == later);
 }
+
+RDTest(pdfMarksAreBookmarksAndPinsInPageOrder) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDPin *lowOnTwo = [store addPinOnPage:2 x:0.5 y:0.9 text:@"low"];
+    RDPin *highOnTwo = [store addPinOnPage:2 x:0.5 y:0.1 text:@"high"];
+    RDBookmark *two = Mark(store, 2, 0);
+    RDBookmark *zero = Mark(store, 0, 0);
+    RDPin *five = [store addPinOnPage:5 x:0.1 y:0.5 text:@"five"];
+    NSArray *marks = store.pdfMarksInPageOrder;
+    RDAssertEqualInt(5, marks.count);
+    RDAssertTrue([marks objectAtIndex:0] == zero);
+    RDAssertTrue([marks objectAtIndex:1] == two); // a page's bookmark before its pins
+    RDAssertTrue([marks objectAtIndex:2] == highOnTwo);
+    RDAssertTrue([marks objectAtIndex:3] == lowOnTwo);
+    RDAssertTrue([marks objectAtIndex:4] == five);
+}

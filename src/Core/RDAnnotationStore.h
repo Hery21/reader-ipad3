@@ -126,6 +126,9 @@ extern const NSUInteger RDHighlightColorCount;
 /// Highlights (and notes) and bookmarks together, in reading order; a bookmark comes before a
 /// highlight starting at the same place.
 @property (nonatomic, readonly) NSArray *annotationsInReadingOrder;
+/// For a PDF: bookmarks and pins together by page; on a page its bookmark first, then its pins top
+/// to bottom.
+@property (nonatomic, readonly) NSArray *pdfMarksInPageOrder;
 /// Where the reader last was, or nil if never opened.
 @property (nonatomic, retain, nullable) RDLocation *position;
 
