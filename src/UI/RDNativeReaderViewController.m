@@ -6,6 +6,7 @@
 #import "RDEPUBPackage.h"
 #import "RDLocation.h"
 #import "RDNoteViewController.h"
+#import "RDPageOverlap.h"
 #import "RDReaderSettings.h"
 #import "RDScrollStrip.h"
 #import "RDSettingsViewController.h"
@@ -59,6 +60,10 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic, strong) UIBarButtonItem *highlighterButton;
 /// Where the reader is: changed only when the reader turns a page, never by a relayout.
 @property (nonatomic, strong) RDLocation *anchor;
+/// Source offset where the page the reader turned to ends, or NSNotFound if the anchor is a single
+/// place (a jump, the scroll). With the anchor it is what was on screen, so that after the pages
+/// change the page showing the most of it can be found.
+@property (nonatomic) NSUInteger anchorEnd;
 /// Touched only on `queue`: flows by chapter, and laid-out chapters by chapter.
 @property (nonatomic, strong) dispatch_queue_t queue;
 @property (nonatomic, strong) NSMutableDictionary *flows;
@@ -225,6 +230,11 @@ static const CGFloat kTurnZone = 0.2;
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)setAnchor:(RDLocation *)anchor {
+    _anchor = anchor;
+    _anchorEnd = NSNotFound; // whoever knows the end sets it after
 }
 
 - (void)showProblem:(NSString *)problem {
@@ -478,9 +488,11 @@ static const CGFloat kTurnZone = 0.2;
     RDTextPageView *page = self.currentPage;
     if (!page)
         return; // never record a made-up place
-    NSUInteger start = [page.chapter characterRangeOfPage:page.page].location;
-    self.anchor = [RDLocation locationWithSpineIndex:page.chapterIndex
-                                              offset:[page.chapter.flow sourceOffsetAtIndex:start]];
+    NSRange shown = [page.chapter characterRangeOfPage:page.page];
+    self.anchor =
+        [RDLocation locationWithSpineIndex:page.chapterIndex
+                                    offset:[page.chapter.flow sourceOffsetAtIndex:shown.location]];
+    self.anchorEnd = [page.chapter.flow sourceOffsetAtIndex:NSMaxRange(shown)];
     [self prepareNeighboursOf:page.chapterIndex];
     [self saveNow];
 }
@@ -493,8 +505,21 @@ static const CGFloat kTurnZone = 0.2;
     }
     CFTimeInterval start = CACurrentMediaTime();
     RDTextChapter *chapter = [self chapterAtIndex:self.anchor.spineIndex];
-    NSUInteger page =
-        [chapter pageForCharacterIndex:[chapter.flow indexAtSourceOffset:self.anchor.offset]];
+    NSUInteger from = [chapter.flow indexAtSourceOffset:self.anchor.offset], page;
+    if (self.anchorEnd != NSNotFound) {
+        // The page that shows the most of what was on screen, not the one holding its first line.
+        NSMutableArray *starts = [NSMutableArray array];
+        for (NSUInteger i = 0; i < chapter.pageCount; i++)
+            [starts addObject:@([chapter characterRangeOfPage:i].location)];
+        NSUInteger to = MAX(from, [chapter.flow indexAtSourceOffset:self.anchorEnd]);
+        page = [RDPageOverlap pageForRange:NSMakeRange(from, to - from)
+                                pageStarts:starts
+                                     total:chapter.flow.string.length];
+    } else {
+        page = [chapter pageForCharacterIndex:from];
+        self.anchorEnd =
+            [chapter.flow sourceOffsetAtIndex:NSMaxRange([chapter characterRangeOfPage:page])];
+    }
     UIViewController *front = [self pageControllerForChapter:self.anchor.spineIndex page:page];
     [self.pager setViewControllers:@[ front ]
                          direction:UIPageViewControllerNavigationDirectionForward

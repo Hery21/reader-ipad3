@@ -75,8 +75,10 @@ the native reader follows in `kybook-reader-architecture.md`.
   the offset. Only the page views on screen exist. The anchor is the character on the top line;
   gestures act on the page the touch lands on (`touchedPage`).
 - **Position:** an anchor = chapter + source offset of the first character of the page the reader
-  turned to. Rotation and settings changes re-lay out and show the page holding the anchor; only
-  turning moves it. Same offsets as the old web reader, so saved places carried over.
+  turned to, plus `anchorEnd` (where that page ended). Rotation and settings changes re-lay out and
+  show the page sharing the most characters with [anchor, anchorEnd) (`RDPageOverlap`, Core), not
+  just the page holding the first line; only turning moves the anchor. A jump or the scroll has no
+  end, so the page holding the anchor is shown (and its end recorded). Same offsets as the old web reader, so saved places carried over.
 - **Taps:** the outer fifth of each side turns (`kTurnZone`), the rest shows or hides the bar
   (which holds Aa, Contents, Highlighter, Bookmark, Notes). The pager's own taps are disabled.
 - **Selection:** long press picks a word (`RDTextFlow wordRangeAtIndex:`), dragging extends by

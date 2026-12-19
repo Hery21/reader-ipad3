@@ -37,6 +37,9 @@ fetches any crash.
 - ✓ Highlighter: pick a colour first, drag to highlight, the bar stays, tap the button to stop.
 - ✓ Bookmark marks the page with a ribbon; tapping it again on that page removes it.
 - ☐ The ribbon is wider now (EPUB and PDF).
+- ☐ Rotating (and changing the font size) in Curl or Slide shows the page with the most of what
+  was on screen, not the page holding its first line; rotating back or A+ then A- returns to the
+  same page.
 - ☐ In the EPUB and PDF scrolls the ribbon is fixed in the top-right corner and shows only while
   most of a bookmarked page is on screen; Bookmark acts on that page.
 - ☐ Aa → Page turn: Curl and Slide turn pages by swipe and edge tap; the choice is kept after
