@@ -8,6 +8,9 @@
 
 /// Nil if the file cannot be read, has no pages, or needs a password.
 + (RDPDFDocument *)openAtPath:(NSString *)path;
+/// The same, but reads only the first page's size (quick for a long book): for a cover. Other pages
+/// can still be drawn; `sizeOfPage:` is empty for them.
++ (RDPDFDocument *)openForCoverAtPath:(NSString *)path;
 
 @property (nonatomic, readonly) NSUInteger pageCount;
 /// The page's size in PDF points, after its rotation. Read when the document was opened.

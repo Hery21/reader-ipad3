@@ -17,10 +17,15 @@
 
 + (RDPDFDocument *)openAtPath:(NSString *)path {
     RDPDFDocument *document = [[RDPDFDocument alloc] init];
-    return [document openAtPath:path] ? document : nil;
+    return [document openAtPath:path allSizes:YES] ? document : nil;
 }
 
-- (BOOL)openAtPath:(NSString *)path {
++ (RDPDFDocument *)openForCoverAtPath:(NSString *)path {
+    RDPDFDocument *document = [[RDPDFDocument alloc] init];
+    return [document openAtPath:path allSizes:NO] ? document : nil;
+}
+
+- (BOOL)openAtPath:(NSString *)path allSizes:(BOOL)allSizes {
     _lock = [[NSLock alloc] init];
     _ctx = fz_new_context(NULL, NULL, 32 * 1024 * 1024);
     if (!_ctx)
@@ -35,7 +40,7 @@
             opened = CACurrentMediaTime();
             if (count > 0) {
                 _sizes = calloc((size_t)count, sizeof(CGSize));
-                for (int i = 0; i < count; i++) {
+                for (int i = 0; i < (allSizes ? count : 1); i++) {
                     fz_page *page = fz_load_page(_ctx, _doc, i);
                     fz_rect box = fz_bound_page(_ctx, page);
                     _sizes[i] = CGSizeMake(box.x1 - box.x0, box.y1 - box.y0);

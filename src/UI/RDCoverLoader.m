@@ -1,6 +1,7 @@
 #import "RDCoverLoader.h"
 #import "RDLibraryTheme.h"
 #import "RDPDFDocument.h"
+#import <QuartzCore/QuartzCore.h>
 
 @interface RDCoverLoader ()
 @property (nonatomic, strong) RDLibrary *library;
@@ -84,7 +85,7 @@ static UIImage *DrawnCover(RDBook *book, CGSize size, CGFloat corner) {
 static UIImage *FirstPageOfPDF(NSString *path, CGSize size) {
     if (!path)
         return nil;
-    RDPDFDocument *document = [RDPDFDocument openAtPath:path];
+    RDPDFDocument *document = [RDPDFDocument openForCoverAtPath:path];
     if (!document)
         return nil;
     CGSize page = [document sizeOfPage:0];
@@ -127,11 +128,29 @@ static UIImage *Fitted(UIImage *image, CGSize size, CGFloat corner) {
     }
     NSString *path = [self.library coverPathForBook:book];
     NSString *pdfPath = book.format == RDBookFormatPDF ? [self.library filePathForBook:book] : nil;
+    NSString *folder = [self.library.rootPath stringByAppendingPathComponent:@"Covers"];
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.queue, ^{
         UIImage *image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-        if (!image && pdfPath)
-            image = FirstPageOfPDF(pdfPath, size);
+        if (!image && pdfPath) {
+            // A PDF's first page is drawn once, at a size good for any cell, and kept as a file
+            // like an EPUB's cover, so the library opens without touching the PDF again.
+            CFTimeInterval started = CACurrentMediaTime();
+            image = FirstPageOfPDF(pdfPath, CGSizeMake(400, 600));
+            NSLog(@"RD covers: drew the PDF cover of %@ in %.0f ms", book.title,
+                  (CACurrentMediaTime() - started) * 1000);
+            NSData *jpeg = image ? UIImageJPEGRepresentation(image, 0.85) : nil;
+            if (jpeg) {
+                [[NSFileManager defaultManager] createDirectoryAtPath:folder
+                                          withIntermediateDirectories:YES
+                                                           attributes:nil
+                                                                error:NULL];
+                [jpeg
+                    writeToFile:[folder stringByAppendingPathComponent:
+                                            [book.identifier stringByAppendingPathExtension:@"jpg"]]
+                     atomically:YES];
+            }
+        }
         UIImage *cover = image ? Fitted(image, size, corner) : DrawnCover(book, size, corner);
         dispatch_async(dispatch_get_main_queue(), ^{
             [weakSelf.cache setObject:cover
