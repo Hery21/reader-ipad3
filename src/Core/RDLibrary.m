@@ -2,6 +2,7 @@
 #import "RDEPUBPackage.h"
 #import "RDJSONFile.h"
 #import "RDJSONValues.h"
+#import "RDLibraryQuery.h"
 #import "RDSHA1.h"
 #import "RDZipArchive.h"
 #import <string.h>
@@ -33,7 +34,8 @@ static NSString *ExtensionForFormat(RDBookFormat format) {
                             format:(RDBookFormat)format
                              added:(NSTimeInterval)added
                           lastRead:(NSTimeInterval)lastRead
-                          progress:(double)progress;
+                          progress:(double)progress
+                             place:(nullable NSString *)place;
 + (nullable RDBook *)bookFromDictionary:(NSDictionary *)form;
 - (NSDictionary *)dictionaryRepresentation;
 @end
@@ -47,6 +49,7 @@ static NSString *ExtensionForFormat(RDBookFormat format) {
 @synthesize added = _added;
 @synthesize lastRead = _lastRead;
 @synthesize progress = _progress;
+@synthesize place = _place;
 
 - (instancetype)initWithIdentifier:(NSString *)identifier
                              title:(NSString *)title
@@ -54,8 +57,10 @@ static NSString *ExtensionForFormat(RDBookFormat format) {
                             format:(RDBookFormat)format
                              added:(NSTimeInterval)added
                           lastRead:(NSTimeInterval)lastRead
-                          progress:(double)progress {
+                          progress:(double)progress
+                             place:(NSString *)place {
     if ((self = [super init])) {
+        _place = [place copy];
         _identifier = [identifier copy];
         _title = [title copy];
         _author = [author copy];
@@ -76,6 +81,8 @@ static NSString *ExtensionForFormat(RDBookFormat format) {
                                      [NSNumber numberWithDouble:_progress], @"progress", nil];
     if (_author)
         [form setObject:_author forKey:@"author"];
+    if (_place)
+        [form setObject:_place forKey:@"place"];
     return form;
 }
 
@@ -85,7 +92,8 @@ static NSString *ExtensionForFormat(RDBookFormat format) {
     NSString *identifier = RDJSONReadString(form, @"id"), *title = RDJSONReadString(form, @"title");
     NSUInteger format;
     id added = [form objectForKey:@"added"], lastRead = [form objectForKey:@"lastRead"],
-       progress = [form objectForKey:@"progress"], author = [form objectForKey:@"author"];
+       progress = [form objectForKey:@"progress"], author = [form objectForKey:@"author"],
+       place = [form objectForKey:@"place"];
     if (!identifier.length || !title || !RDJSONReadCount(form, @"format", &format) ||
         format > RDBookFormatPDF)
         return nil;
@@ -94,6 +102,8 @@ static NSString *ExtensionForFormat(RDBookFormat format) {
         return nil;
     if (author && ![author isKindOfClass:[NSString class]])
         return nil;
+    if (place && ![place isKindOfClass:[NSString class]])
+        place = nil; // only a label: a bad one is dropped, not a reason to lose the library
     double fraction = [progress doubleValue];
     if (!(fraction >= 0 && fraction <= 1))
         return nil;
@@ -103,7 +113,8 @@ static NSString *ExtensionForFormat(RDBookFormat format) {
                                        format:(RDBookFormat)format
                                         added:[added doubleValue]
                                      lastRead:[lastRead doubleValue]
-                                     progress:fraction];
+                                     progress:fraction
+                                        place:place];
 }
 
 @end
@@ -195,33 +206,8 @@ static NSString *ExtensionForFormat(RDBookFormat format) {
 
 // ordering
 
-static NSComparisonResult CompareNewestFirst(NSTimeInterval a, NSTimeInterval b) {
-    return a > b ? NSOrderedAscending : (a < b ? NSOrderedDescending : NSOrderedSame);
-}
-
-static NSComparisonResult CompareByLastRead(RDBook *a, RDBook *b, void *context) {
-    if ((a.lastRead > 0) != (b.lastRead > 0))
-        return a.lastRead > 0 ? NSOrderedAscending : NSOrderedDescending;
-    NSComparisonResult order =
-        a.lastRead > 0 ? CompareNewestFirst(a.lastRead, b.lastRead) : NSOrderedSame;
-    return order == NSOrderedSame ? CompareNewestFirst(a.added, b.added) : order;
-}
-
-static NSComparisonResult CompareByTitle(RDBook *a, RDBook *b, void *context) {
-    NSComparisonResult order = [a.title caseInsensitiveCompare:b.title];
-    return order == NSOrderedSame ? CompareNewestFirst(a.added, b.added) : order;
-}
-
-static NSComparisonResult CompareByDateAdded(RDBook *a, RDBook *b, void *context) {
-    return CompareNewestFirst(a.added, b.added);
-}
-
 - (NSArray *)booksSortedBy:(RDLibrarySort)sort {
-    NSComparisonResult (*compare)(id, id, void *) =
-        sort == RDLibrarySortTitle
-            ? CompareByTitle
-            : (sort == RDLibrarySortDateAdded ? CompareByDateAdded : CompareByLastRead);
-    return [_books sortedArrayUsingFunction:compare context:NULL];
+    return [RDLibraryQuery sortedBooks:_books by:sort];
 }
 
 - (RDBook *)bookInLibraryWithIdentifier:(NSString *)identifier {
@@ -235,6 +221,13 @@ static NSComparisonResult CompareByDateAdded(RDBook *a, RDBook *b, void *context
 // reading and deleting
 
 - (RDBook *)recordReadingOfBook:(RDBook *)book progress:(double)progress at:(NSTimeInterval)time {
+    return [self recordReadingOfBook:book progress:progress place:nil at:time];
+}
+
+- (RDBook *)recordReadingOfBook:(RDBook *)book
+                       progress:(double)progress
+                          place:(NSString *)place
+                             at:(NSTimeInterval)time {
     RDBook *current = [self bookInLibraryWithIdentifier:book.identifier];
     if (!current)
         return nil;
@@ -248,7 +241,8 @@ static NSComparisonResult CompareByDateAdded(RDBook *a, RDBook *b, void *context
                                                   format:current.format
                                                    added:current.added
                                                 lastRead:time
-                                                progress:fraction];
+                                                progress:fraction
+                                                   place:place ?: current.place];
     [_books replaceObjectAtIndex:[_books indexOfObjectIdenticalTo:current] withObject:updated];
     return updated;
 }
@@ -387,7 +381,8 @@ static BOOL LooksLikeAPDF(NSString *path) {
                                                format:format
                                                 added:Now()
                                              lastRead:0
-                                             progress:0];
+                                             progress:0
+                                                place:nil];
     NSFileManager *files = [NSFileManager defaultManager];
     NSString *destination = [self filePathForBook:book];
     NSString *coverPath = cover.length && coverExtension.length

@@ -434,3 +434,29 @@ RDTest(anUnreadableLibraryPathIsAnErrorNotACorruptFile) {
     RDAssertEqualInt(RDLibraryErrorIO, error.code);
     RDAssertTrue(!Exists([file stringByAppendingString:@".bad"]));
 }
+
+// ---- the place label ----
+
+RDTest(readingCanRecordAPlaceLabelAndKeepsItWhenNoneIsGiven) {
+    NSString *root = [FreshDirectory(@"root") stringByAppendingPathComponent:@"Library"];
+    RDLibrary *library = [RDLibrary libraryAtPath:root error:NULL];
+    RDBook *book = AddEPUB(library, @"Placed");
+    RDAssertTrue(book.place == nil);
+    RDBook *placed = [library recordReadingOfBook:book progress:0.3 place:@"Chapter 7 of 14" at:10];
+    RDAssertEqualObjects(@"Chapter 7 of 14", placed.place);
+    RDBook *kept = [library recordReadingOfBook:placed progress:0.4 place:nil at:20];
+    RDAssertEqualObjects(@"Chapter 7 of 14", kept.place); // nil leaves it alone
+    RDAssertTrue([library save:NULL]);
+    RDBook *reopened = [[[RDLibrary libraryAtPath:root error:NULL] books] objectAtIndex:0];
+    RDAssertEqualObjects(@"Chapter 7 of 14", reopened.place);
+}
+
+RDTest(aLibraryFileWithoutPlacesStillLoads) {
+    NSString *root = [FreshDirectory(@"root") stringByAppendingPathComponent:@"Library"];
+    RDLibrary *library = [RDLibrary libraryAtPath:root error:NULL];
+    AddEPUB(library, @"Old");
+    [library save:NULL]; // no place was ever recorded, so none is written
+    RDBook *reopened = [[[RDLibrary libraryAtPath:root error:NULL] books] objectAtIndex:0];
+    RDAssertTrue(reopened.place == nil);
+    RDAssertEqualObjects(@"Old", reopened.title);
+}

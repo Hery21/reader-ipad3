@@ -21,6 +21,9 @@ typedef NS_ENUM(NSInteger, RDLibrarySort) {
     RDLibrarySortLastRead,  ///< books read recently first, then unread ones, newest added first
     RDLibrarySortTitle,     ///< A to Z, ignoring case
     RDLibrarySortDateAdded, ///< newest first
+    RDLibrarySortTitleDescending,
+    RDLibrarySortAuthor,   ///< A to Z; books without an author last
+    RDLibrarySortProgress, ///< furthest first
 };
 
 /// One book in the library. Immutable: the library replaces it when it changes.
@@ -33,6 +36,7 @@ typedef NS_ENUM(NSInteger, RDLibrarySort) {
     NSTimeInterval _added;
     NSTimeInterval _lastRead;
     double _progress;
+    NSString *_place;
 }
 /// The SHA-1 of the book file, so the same book is always the same book, whatever it is called.
 @property (nonatomic, readonly) NSString *identifier;
@@ -45,6 +49,8 @@ typedef NS_ENUM(NSInteger, RDLibrarySort) {
 @property (nonatomic, readonly) NSTimeInterval lastRead;
 /// 0...1 through the book.
 @property (nonatomic, readonly) double progress;
+/// Where the reader was, in words ("Chapter 7 of 14", "Page 204 of 311"), or nil if not recorded.
+@property (nonatomic, readonly, nullable) NSString *place;
 @end
 
 /// The books the app knows about, kept in a folder:
@@ -83,6 +89,11 @@ typedef NS_ENUM(NSInteger, RDLibrarySort) {
 /// memory; call -save: to keep them.
 - (nullable RDBook *)recordReadingOfBook:(RDBook *)book
                                 progress:(double)progress
+                                      at:(NSTimeInterval)time;
+/// The same, and records `place` (nil leaves the recorded place as it is).
+- (nullable RDBook *)recordReadingOfBook:(RDBook *)book
+                                progress:(double)progress
+                                   place:(nullable NSString *)place
                                       at:(NSTimeInterval)time;
 
 /// Writes library.json (atomically).
