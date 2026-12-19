@@ -6,4 +6,7 @@
 @interface RDSettingsViewController : UITableViewController
 - (instancetype)initWithSettings:(RDReaderSettings *)settings
                         onChange:(void (^)(RDReaderSettings *settings))onChange;
+/// For a fixed layout (a PDF): only theme, brightness and page turn; text size, spacing, margins
+/// and font cannot change what a page looks like.
+@property (nonatomic) BOOL fixedLayout;
 @end

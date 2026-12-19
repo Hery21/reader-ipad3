@@ -1,5 +1,6 @@
 #import "RDCoverLoader.h"
 #import "RDLibraryTheme.h"
+#import "RDPDFDocument.h"
 
 @interface RDCoverLoader ()
 @property (nonatomic, strong) RDLibrary *library;
@@ -83,32 +84,21 @@ static UIImage *DrawnCover(RDBook *book, CGSize size, CGFloat corner) {
 static UIImage *FirstPageOfPDF(NSString *path, CGSize size) {
     if (!path)
         return nil;
-    CGPDFDocumentRef document =
-        CGPDFDocumentCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path]);
-    CGPDFPageRef page =
-        document && CGPDFDocumentIsUnlocked(document) ? CGPDFDocumentGetPage(document, 1) : NULL;
-    UIImage *image = nil;
-    if (page) {
-        CGRect box = CGPDFPageGetBoxRect(page, kCGPDFCropBox);
-        UIGraphicsBeginImageContextWithOptions(size, YES, 0);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-        CGContextFillRect(context, CGRectMake(0, 0, size.width, size.height));
-        CGContextTranslateCTM(context, 0, size.height);
-        CGContextScaleCTM(context, 1, -1);
-        // Fills the cover's width; the page is shrunk (never grown) by the drawing transform.
-        CGFloat scale = size.width / MAX(box.size.width, 1);
-        CGContextScaleCTM(context, scale, scale);
-        CGContextConcatCTM(context,
-                           CGPDFPageGetDrawingTransform(
-                               page, kCGPDFCropBox,
-                               CGRectMake(0, 0, box.size.width, size.height / scale), 0, true));
-        CGContextDrawPDFPage(context, page);
-        image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-    }
-    CGPDFDocumentRelease(document);
-    return image;
+    RDPDFDocument *document = [RDPDFDocument openAtPath:path];
+    if (!document)
+        return nil;
+    CGSize page = [document sizeOfPage:0];
+    if (page.width < 1 || page.height < 1)
+        return nil;
+    // The page fills the cover's width; what hangs below is cut off.
+    CGSize whole = CGSizeMake(size.width, size.width * page.height / page.width);
+    return [document imageOfPage:0
+                            size:whole
+                          region:CGRectMake(0, 0, size.width, MIN(size.height, whole.height))
+                           scale:[UIScreen mainScreen].scale
+                             ink:0x000000
+                           paper:0xFFFFFF
+                          corner:0];
 }
 
 /// `image` filled into `size` (cropped to fit), with rounded corners.

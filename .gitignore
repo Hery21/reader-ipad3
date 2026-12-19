@@ -6,3 +6,6 @@ Payload/
 node_modules/
 tests/build/
 samples/
+
+# MuPDF: downloaded and built by tools/build-mupdf.sh
+/third_party/

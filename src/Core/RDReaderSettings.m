@@ -1,4 +1,5 @@
 #import "RDReaderSettings.h"
+#import "RDColor.h"
 #import "RDJSONValues.h"
 
 static const double kMinFontSize = 12, kMaxFontSize = 44, kDefaultFontSize = 20;
@@ -17,6 +18,8 @@ static double Clamped(double value, double low, double high, double fallback) {
 @synthesize background = _background;
 @synthesize text = _text;
 @synthesize link = _link;
+@synthesize inkRGB = _inkRGB;
+@synthesize paperRGB = _paperRGB;
 
 - (instancetype)initWithName:(NSString *)name
                   background:(NSString *)background
@@ -27,8 +30,16 @@ static double Clamped(double value, double low, double high, double fallback) {
         _background = [background copy];
         _text = [text copy];
         _link = [link copy];
+        _inkRGB = 0x000000;
+        _paperRGB = 0xFFFFFF;
+        [RDColor parseHex:text rgb:&_inkRGB];
+        [RDColor parseHex:background rgb:&_paperRGB];
     }
     return self;
+}
+
+- (unsigned)backdropRGB {
+    return [RDColor darken:_paperRGB by:0.08];
 }
 
 @end

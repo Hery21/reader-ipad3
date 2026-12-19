@@ -9,6 +9,8 @@ NS_ASSUME_NONNULL_BEGIN
     NSString *_background;
     NSString *_text;
     NSString *_link;
+    unsigned _inkRGB;
+    unsigned _paperRGB;
 }
 - (instancetype)initWithName:(NSString *)name
                   background:(NSString *)background
@@ -18,6 +20,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSString *background;
 @property (nonatomic, readonly) NSString *text;
 @property (nonatomic, readonly) NSString *link;
+/// The text and paper colours as 0xRRGGBB, for drawing PDF pages in the theme (black becomes the
+/// ink, white the paper).
+@property (nonatomic, readonly) unsigned inkRGB;
+@property (nonatomic, readonly) unsigned paperRGB;
+/// The paper a little darker (8%), for what lies behind PDF pages, so each page reads as a sheet.
+@property (nonatomic, readonly) unsigned backdropRGB;
 @end
 
 /// A choice of typeface. The first, "Original", leaves the book's own fonts alone.

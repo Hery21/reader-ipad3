@@ -8,7 +8,12 @@ Reader_FILES = $(wildcard src/UI/*.m src/Core/*.m)
 Reader_FRAMEWORKS = UIKit
 Reader_LIBRARIES = z
 Reader_RESOURCE_DIRS = Resources
-Reader_CFLAGS = -fobjc-arc -Isrc/Core -Wall -Werror
+Reader_CFLAGS = -fobjc-arc -Isrc/Core -isystem third_party/mupdf/include -Wall -Werror
+# PDF pages and text: MuPDF, built by tools/build-mupdf.sh (libc++ because one of its files is C++).
+Reader_LDFLAGS = -Lthird_party/mupdf/lib -lmupdf -lmupdf-third -lc++
+ifeq ($(wildcard third_party/mupdf/lib/libmupdf.a),)
+$(error MuPDF is not built: run tools/build-mupdf.sh first)
+endif
 # `make DEVICE_TESTS=1` also builds the Core tests into the app so they can run on the iPad (see docs/plan.md).
 ifneq ($(DEVICE_TESTS),)
 Reader_FILES += $(filter-out tests/core/RDTestMain.m,$(wildcard tests/core/*.m))

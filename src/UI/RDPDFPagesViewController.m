@@ -1,10 +1,12 @@
 #import "RDPDFPagesViewController.h"
-#import "RDPDFRender.h"
+#import "RDLibraryTheme.h"
+#import "RDPDFDocument.h"
 
 static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
 
 @interface RDPDFPagesViewController ()
-@property (nonatomic) CGPDFDocumentRef document;
+@property (nonatomic, strong) RDPDFDocument *document;
+@property (nonatomic, strong) RDReaderTheme *theme;
 @property (nonatomic, strong) dispatch_queue_t queue;
 @property (nonatomic) NSUInteger currentPage;
 @property (nonatomic, copy) NSIndexSet *bookmarked;
@@ -15,8 +17,9 @@ static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
 
 @implementation RDPDFPagesViewController
 
-- (instancetype)initWithDocument:(CGPDFDocumentRef)document
+- (instancetype)initWithDocument:(RDPDFDocument *)document
                            queue:(dispatch_queue_t)queue
+                           theme:(RDReaderTheme *)theme
                      currentPage:(NSUInteger)currentPage
                       bookmarked:(NSIndexSet *)bookmarked
                         onSelect:(void (^)(NSUInteger))onSelect {
@@ -26,7 +29,8 @@ static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
     layout.minimumInteritemSpacing = 16;
     layout.minimumLineSpacing = 20;
     if ((self = [super initWithCollectionViewLayout:layout])) {
-        _document = CGPDFDocumentRetain(document);
+        _document = document;
+        _theme = theme;
         _queue = queue;
         _currentPage = currentPage;
         _bookmarked = [bookmarked copy];
@@ -38,13 +42,9 @@ static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
     return self;
 }
 
-- (void)dealloc {
-    CGPDFDocumentRelease(_document);
-}
-
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.collectionView.backgroundColor = [UIColor colorWithWhite:0.92 alpha:1];
+    self.collectionView.backgroundColor = [RDLibraryTheme colorFromHex:self.theme.backdropRGB];
     [self.collectionView registerClass:[UICollectionViewCell class]
             forCellWithReuseIdentifier:@"page"];
 }
@@ -66,7 +66,7 @@ static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
 
 - (NSInteger)collectionView:(UICollectionView *)collectionView
      numberOfItemsInSection:(NSInteger)section {
-    return (NSInteger)CGPDFDocumentGetNumberOfPages(self.document);
+    return (NSInteger)self.document.pageCount;
 }
 
 - (BOOL)isShowingPage:(NSUInteger)page {
@@ -81,7 +81,8 @@ static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
     if ([self.requested containsObject:@(page)])
         return;
     [self.requested addObject:@(page)];
-    CGPDFDocumentRef document = CGPDFDocumentRetain(self.document);
+    RDPDFDocument *document = self.document;
+    RDReaderTheme *theme = self.theme;
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.queue, ^{
         __block BOOL wanted = NO;
@@ -92,14 +93,17 @@ static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
         });
         UIImage *thumbnail = nil;
         if (wanted) {
-            CGPDFPageRef pdfPage = CGPDFDocumentGetPage(document, page + 1);
-            CGSize size = RDPDFPageSize(pdfPage);
+            CGSize size = [document sizeOfPage:page];
             CGFloat scale =
                 MIN(kThumbWidth / MAX(size.width, 1), kThumbHeight / MAX(size.height, 1));
-            thumbnail = RDRenderPDFPage(
-                pdfPage, CGSizeMake(floor(size.width * scale), floor(size.height * scale)), 0);
+            thumbnail = [document
+                imageOfPage:page
+                       size:CGSizeMake(floor(size.width * scale), floor(size.height * scale))
+                      scale:[UIScreen mainScreen].scale
+                        ink:theme.inkRGB
+                      paper:theme.paperRGB
+                     corner:3];
         }
-        CGPDFDocumentRelease(document);
         if (!thumbnail)
             return;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -123,7 +127,7 @@ static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
     thumb.contentMode = UIViewContentModeScaleAspectFit;
     thumb.image = [self.thumbnails objectForKey:@(page)];
     if (!thumb.image) {
-        thumb.backgroundColor = [UIColor whiteColor];
+        thumb.backgroundColor = [RDLibraryTheme colorFromHex:self.theme.paperRGB];
         [self requestThumbnail:page];
     }
     if (page == self.currentPage) {

@@ -93,7 +93,16 @@ the native reader follows in `kybook-reader-architecture.md`.
 
 ## 5. How the PDF reader works
 
-- `CGPDFDocument`; page sizes read once at open. `RDPDFLayout` stacks pages scaled to the width.
+- **MuPDF** (since Dec 20; AGPLv3, personal use) draws the pages: `RDPDFDocument` wraps it (open, page
+  sizes at open, `imageOfPage:size:region:scale:ink:paper:corner:`; a lock inside; black becomes the
+  theme's ink and white its paper through `fz_tint_pixmap`; whole pages get rounded corners baked in).
+  Build it once with `tools/build-mupdf.sh` (downloads ~55 MB, builds into `third_party/mupdf`, which is
+  gitignored; the Makefile stops with a message if it is missing). Spike results and the plan for
+  text, highlights and reflow are in `docs/reader-ui-spec.md` section 8.
+- The PDF reader follows the reading theme (shared `RDReaderSettings`): backdrop = paper darkened 8%,
+  each page a sheet; Aa shows the settings panel with only theme, brightness and page turn
+  (`fixedLayout`). Pictures are cached per theme (`themeEpoch` drops pictures drawn in an old one).
+- `RDPDFLayout` stacks pages scaled to the width.
 - Only the pages on screen ±1 have image views. One serial queue draws whole pages; `RDPDFDrawPlan`
   picks: missing pages at 1x (on screen first, then the next, then the previous), then on-screen
   pages again at 2x if their 1x drawing took < 0.15 s. Pictures are cached (80 MB, by cost).

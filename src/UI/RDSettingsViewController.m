@@ -141,18 +141,33 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
 
 // ---- table ----
 
+- (void)setFixedLayout:(BOOL)fixedLayout {
+    _fixedLayout = fixedLayout;
+    self.preferredContentSize = CGSizeMake(360, fixedLayout ? 330 : 700);
+    [self.tableView reloadData];
+}
+
+/// Which section (an RDSettingsSection) the table's `section` shows.
+- (NSInteger)kindOfSection:(NSInteger)section {
+    static const NSInteger fixedKinds[3] = {RDSettingsTheme, RDSettingsBrightness,
+                                            RDSettingsPageTurn};
+    return self.fixedLayout ? fixedKinds[section] : section;
+}
+
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return RDSettingsSectionCount;
+    return self.fixedLayout ? 3 : RDSettingsSectionCount;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == RDSettingsFont ? (NSInteger)[RDReaderSettings fonts].count : 1;
+    return [self kindOfSection:section] == RDSettingsFont
+               ? (NSInteger)[RDReaderSettings fonts].count
+               : 1;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     return @[
         @"Theme", @"Text size", @"Line spacing", @"Margins", @"Brightness", @"Page turn", @"Font"
-    ][section];
+    ][[self kindOfSection:section]];
 }
 
 /// A cell holding `control`, stretched across it.
@@ -169,7 +184,7 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     RDReaderSettings *s = self.settings;
-    switch (indexPath.section) {
+    switch ([self kindOfSection:indexPath.section]) {
     case RDSettingsTheme: {
         NSMutableArray *names = [NSMutableArray array];
         for (RDReaderTheme *theme in [RDReaderSettings themes])
@@ -231,7 +246,7 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section != RDSettingsFont)
+    if ([self kindOfSection:indexPath.section] != RDSettingsFont)
         return;
     [self changeThemeTo:self.settings.themeIndex
                  fontTo:indexPath.row

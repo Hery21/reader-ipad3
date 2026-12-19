@@ -1,0 +1,35 @@
+#import <UIKit/UIKit.h>
+
+/// A PDF opened with MuPDF: its page sizes, and pages drawn in a theme's ink and paper. Safe to
+/// call from any thread, one call at a time (a lock inside keeps them in turn); drawing is the slow
+/// part, so do it on a background queue.
+@interface RDPDFDocument : NSObject
+
+/// Nil if the file cannot be read, has no pages, or needs a password.
++ (RDPDFDocument *)openAtPath:(NSString *)path;
+
+@property (nonatomic, readonly) NSUInteger pageCount;
+/// The page's size in PDF points, after its rotation. Read when the document was opened.
+- (CGSize)sizeOfPage:(NSUInteger)page;
+
+/// Draws `region` of page `page` into a picture. `size` is how big the whole page is shown, in
+/// points; `region` is the part wanted, in the coordinates of that size; `scale` is pixels per
+/// point. Black on the page becomes `ink` and white becomes `paper` (0xRRGGBB; 0x000000 and
+/// 0xFFFFFF leave it as it is). With `corner` above 0 the picture's four corners are rounded that
+/// many points (for a whole page; the corners are transparent). Nil if the page cannot be drawn.
+- (UIImage *)imageOfPage:(NSUInteger)page
+                    size:(CGSize)size
+                  region:(CGRect)region
+                   scale:(CGFloat)scale
+                     ink:(unsigned)ink
+                   paper:(unsigned)paper
+                  corner:(CGFloat)corner;
+
+/// The whole page.
+- (UIImage *)imageOfPage:(NSUInteger)page
+                    size:(CGSize)size
+                   scale:(CGFloat)scale
+                     ink:(unsigned)ink
+                   paper:(unsigned)paper
+                  corner:(CGFloat)corner;
+@end

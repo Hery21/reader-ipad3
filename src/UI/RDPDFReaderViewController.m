@@ -2,12 +2,14 @@
 #import "RDAnnotationStore.h"
 #import "RDAnnotationsViewController.h"
 #import "RDLibraryQuery.h"
+#import "RDLibraryTheme.h"
 #import "RDNoteViewController.h"
+#import "RDPDFDocument.h"
 #import "RDPDFDrawPlan.h"
 #import "RDPDFLayout.h"
 #import "RDPDFPagesViewController.h"
-#import "RDPDFRender.h"
 #import "RDReaderSettings.h"
+#import "RDSettingsViewController.h"
 #import "RDTextPageView.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -15,6 +17,11 @@ static const CGFloat kPageSpacing = 12;
 static NSString *const kSettingsKey = @"RDReaderSettings"; // shared with the EPUB reader
 static const CGFloat kTurnZone = 0.2;
 static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a page
+static const CGFloat kCorner = 6;        // the rounded corners of a page sheet
+
+static UIColor *ColorFromRGB(unsigned rgb) {
+    return [RDLibraryTheme colorFromHex:rgb];
+}
 
 /// One page of a PDF on its own, fitted to the screen, pinch to zoom: what the pager turns.
 @interface RDPDFPageController : UIViewController <UIScrollViewDelegate>
@@ -34,7 +41,6 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
 
 - (void)loadView {
     self.view = [[UIView alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    self.view.backgroundColor = [UIColor colorWithWhite:0.35 alpha:1];
     self.zoomer = [[UIScrollView alloc] initWithFrame:self.view.bounds];
     self.zoomer.autoresizingMask =
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -43,9 +49,17 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
     self.zoomer.delegate = self;
     [self.view addSubview:self.zoomer];
     self.paper = [[UIImageView alloc] init];
-    self.paper.backgroundColor = [UIColor whiteColor]; // blank paper while it is drawn
-    self.paper.userInteractionEnabled = YES;           // for its pins
+    self.paper.userInteractionEnabled = YES; // for its pins
+    self.paper.layer.cornerRadius = kCorner; // the picture has its corners rounded itself
+    self.paper.layer.borderWidth = 0.5;
     [self.zoomer addSubview:self.paper];
+}
+
+/// The theme's colours: what lies behind the page, the blank paper while it is drawn, its edge.
+- (void)useBackdrop:(unsigned)backdrop paper:(unsigned)paper ink:(unsigned)ink {
+    self.view.backgroundColor = ColorFromRGB(backdrop);
+    self.paper.backgroundColor = ColorFromRGB(paper);
+    self.paper.layer.borderColor = [ColorFromRGB(ink) colorWithAlphaComponent:0.18].CGColor;
 }
 
 /// The page's frame fitted inside `bounds`, centred.
@@ -110,7 +124,11 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
 @interface RDPDFReaderViewController ()
 @property (nonatomic, strong) RDLibrary *library;
 @property (nonatomic, strong) RDBook *book;
-@property (nonatomic) CGPDFDocumentRef document;
+@property (nonatomic, strong) RDPDFDocument *document;
+@property (nonatomic, strong) RDReaderSettings *settings;
+/// Bumped when the theme changes, so a picture drawn in the old one is thrown away.
+@property (nonatomic) NSUInteger themeEpoch;
+@property (nonatomic) CGFloat originalBrightness;
 @property (nonatomic, copy) NSArray *pageSizes; // [width, height] per page
 @property (nonatomic, strong) RDPDFLayout *layout;
 @property (nonatomic, strong) RDAnnotationStore *store;
@@ -163,7 +181,6 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    CGPDFDocumentRelease(_document);
 }
 
 - (BOOL)prefersStatusBarHidden {
@@ -172,22 +189,23 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithWhite:0.35 alpha:1];
+    self.settings = [self savedSettings];
+    self.originalBrightness = [UIScreen mainScreen].brightness;
+    self.view.backgroundColor = ColorFromRGB(self.settings.theme.backdropRGB);
     NSString *path = [self.library filePathForBook:self.book];
-    self.document = CGPDFDocumentCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path]);
+    self.document = [RDPDFDocument openAtPath:path];
     NSError *error = nil;
     self.store = [RDAnnotationStore storeAtPath:[self.library annotationsPathForBook:self.book]
                                           error:&error];
-    if (!self.document || !CGPDFDocumentIsUnlocked(self.document) ||
-        CGPDFDocumentGetNumberOfPages(self.document) == 0 || !self.store) {
+    if (!self.document || !self.store) {
         [self showProblem:!self.store ? error.localizedDescription
                                       : @"This PDF is missing, damaged or locked with a password."];
         return;
     }
     NSMutableArray *sizes = [NSMutableArray array];
-    size_t count = CGPDFDocumentGetNumberOfPages(self.document);
-    for (size_t i = 1; i <= count; i++) {
-        CGSize size = RDPDFPageSize(CGPDFDocumentGetPage(self.document, i));
+    NSUInteger count = self.document.pageCount;
+    for (NSUInteger i = 0; i < count; i++) {
+        CGSize size = [self.document sizeOfPage:i];
         [sizes addObject:@[ @(size.width), @(size.height) ]];
     }
     self.pageSizes = sizes;
@@ -223,10 +241,10 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
     [self.view addSubview:self.pageLabel];
 
     self.navigationItem.rightBarButtonItems = @[
-        [[UIBarButtonItem alloc] initWithTitle:@"Turn"
+        [[UIBarButtonItem alloc] initWithTitle:@"Aa"
                                          style:UIBarButtonItemStylePlain
                                         target:self
-                                        action:@selector(chooseTurn:)],
+                                        action:@selector(showSettings:)],
         [[UIBarButtonItem alloc] initWithTitle:@"Go to Page"
                                          style:UIBarButtonItemStylePlain
                                         target:self
@@ -256,7 +274,7 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
         [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handlePress:)];
     self.pagerGestures = @[ tap, press ];
     self.opened = YES;
-    [self buildForTurn:[self savedSettings].pageTurn];
+    [self buildForTurn:self.settings.pageTurn];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(saveNow)
                                                  name:UIApplicationWillResignActiveNotification
@@ -266,11 +284,14 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self.navigationController setNavigationBarHidden:YES animated:animated];
+    if (self.settings.brightness >= 0)
+        [UIScreen mainScreen].brightness = self.settings.brightness;
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
     [self.navigationController setNavigationBarHidden:NO animated:animated];
+    [UIScreen mainScreen].brightness = self.originalBrightness;
     [self saveNow];
 }
 
@@ -371,7 +392,7 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
             [[UIImageView alloc] initWithFrame:CGRectMake(0, [self.layout topOfPage:page],
                                                           self.contentView.bounds.size.width,
                                                           [self.layout heightOfPage:page])];
-        view.backgroundColor = [UIColor whiteColor]; // a page still being drawn shows blank paper
+        [self styleSheet:view];
         view.image = [self.pictures objectForKey:@(page)];
         view.userInteractionEnabled = YES; // for its pins
         [self updateRibbonOnPageView:view page:page];
@@ -418,25 +439,62 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
     self.rendering = YES;
     CGFloat scale = planned;
     CGSize size = CGSizeMake(self.contentView.bounds.size.width, [self.layout heightOfPage:index]);
-    CGPDFDocumentRef document = CGPDFDocumentRetain(self.document); // kept alive while drawing
+    RDPDFDocument *document = self.document;
+    RDReaderTheme *theme = self.settings.theme;
+    NSUInteger epoch = self.themeEpoch;
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.renderQueue, ^{
         CFTimeInterval start = CACurrentMediaTime();
-        UIImage *picture = RDRenderPDFPage(CGPDFDocumentGetPage(document, index + 1), size, scale);
+        UIImage *picture = [document imageOfPage:index
+                                            size:size
+                                           scale:scale
+                                             ink:theme.inkRGB
+                                           paper:theme.paperRGB
+                                          corner:kCorner];
         CFTimeInterval took = CACurrentMediaTime() - start;
-        CGPDFDocumentRelease(document);
         dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf didDrawPage:index picture:picture took:took scale:scale width:size.width];
+            [weakSelf didDrawPage:index
+                          picture:picture
+                             took:took
+                            scale:scale
+                            width:size.width
+                            epoch:epoch];
         });
     });
+}
+
+/// Blank paper, for a page that could not be drawn (so it is not tried again and again).
+- (UIImage *)blankPageOfSize:(CGSize)size {
+    UIGraphicsBeginImageContextWithOptions(size, YES, 1);
+    [ColorFromRGB(self.settings.theme.paperRGB) setFill];
+    UIRectFill(CGRectMake(0, 0, size.width, size.height));
+    UIImage *blank = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return blank;
+}
+
+/// A page on screen as a sheet: the theme's paper, rounded corners, a hairline edge.
+- (void)styleSheet:(UIView *)view {
+    RDReaderTheme *theme = self.settings.theme;
+    view.backgroundColor = ColorFromRGB(theme.paperRGB);
+    view.layer.cornerRadius = kCorner;
+    view.layer.borderWidth = 0.5;
+    view.layer.borderColor = [ColorFromRGB(theme.inkRGB) colorWithAlphaComponent:0.18].CGColor;
 }
 
 - (void)didDrawPage:(NSUInteger)page
             picture:(UIImage *)picture
                took:(CFTimeInterval)took
               scale:(CGFloat)scale
-              width:(CGFloat)width {
+              width:(CGFloat)width
+              epoch:(NSUInteger)epoch {
     self.rendering = NO;
+    if (epoch != self.themeEpoch) { // drawn in a theme that is gone
+        [self drawNextPage];
+        return;
+    }
+    if (!picture)
+        picture = [self blankPageOfSize:CGSizeMake(width, [self.layout heightOfPage:page])];
     NSLog(@"RD pdf: page %lu drawn at %.0fx in %.0f ms", (unsigned long)page + 1, scale,
           took * 1000);
     if (scale == 1)
@@ -682,6 +740,7 @@ static const NSInteger kPinTag = 452;
     RDPDFPagesViewController *pages = [[RDPDFPagesViewController alloc]
         initWithDocument:self.document
                    queue:self.renderQueue
+                   theme:self.settings.theme
              currentPage:self.currentPage
               bookmarked:bookmarked
                 onSelect:^(NSUInteger page) {
@@ -753,12 +812,17 @@ static const NSInteger kPinTag = 452;
             CGRectOffset(band, 0, -top), CGRectMake(0, 0, size.width, size.height)));
         if (CGRectIsEmpty(region))
             continue;
-        CGPDFDocumentRef document = CGPDFDocumentRetain(self.document);
+        RDPDFDocument *document = self.document;
+        RDReaderTheme *theme = self.settings.theme;
         __weak typeof(self) weakSelf = self;
         dispatch_async(self.renderQueue, ^{
-            UIImage *piece = RDRenderPDFPageRegion(CGPDFDocumentGetPage(document, page + 1), size,
-                                                   region, scale);
-            CGPDFDocumentRelease(document);
+            UIImage *piece = [document imageOfPage:page
+                                              size:size
+                                            region:region
+                                             scale:scale
+                                               ink:theme.inkRGB
+                                             paper:theme.paperRGB
+                                            corner:0];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [weakSelf showDetail:piece page:page region:region generation:generation];
             });
@@ -833,35 +897,60 @@ static const NSInteger kPinTag = 452;
                                                         dictionaryForKey:kSettingsKey]];
 }
 
-- (void)chooseTurn:(UIBarButtonItem *)button {
-    UIAlertController *sheet =
-        [UIAlertController alertControllerWithTitle:@"Page turn"
-                                            message:nil
-                                     preferredStyle:UIAlertControllerStyleActionSheet];
-    NSArray *names = @[ @"Curl", @"Slide", @"Scroll" ];
-    RDPageTurn now = [self savedSettings].pageTurn;
+/// The same settings panel as the EPUB reader's, without what a fixed page cannot change.
+- (void)showSettings:(UIBarButtonItem *)button {
     __weak typeof(self) weakSelf = self;
-    for (NSUInteger i = 0; i < names.count; i++) {
-        NSString *title = i == now ? [names[i] stringByAppendingString:@" ✓"] : names[i];
-        [sheet addAction:[UIAlertAction actionWithTitle:title
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *action) {
-                                                    [weakSelf changeTurn:i];
-                                                }]];
-    }
-    sheet.popoverPresentationController.barButtonItem = button;
-    [self presentViewController:sheet animated:YES completion:nil];
+    RDSettingsViewController *panel =
+        [[RDSettingsViewController alloc] initWithSettings:self.settings
+                                                  onChange:^(RDReaderSettings *changed) {
+                                                      [weakSelf applySettings:changed];
+                                                  }];
+    panel.fixedLayout = YES;
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:panel];
+    navigation.modalPresentationStyle = UIModalPresentationPopover; // the page changes behind it
+    navigation.popoverPresentationController.barButtonItem = button;
+    [self presentViewController:navigation animated:YES completion:nil];
 }
 
-- (void)changeTurn:(RDPageTurn)turn {
-    RDReaderSettings *settings = [self savedSettings];
-    if (settings.pageTurn == turn)
-        return;
-    settings.pageTurn = turn;
+- (void)applySettings:(RDReaderSettings *)settings {
+    RDReaderSettings *old = self.settings;
+    self.settings = settings;
     [[NSUserDefaults standardUserDefaults] setObject:settings.dictionaryRepresentation
                                               forKey:kSettingsKey];
-    [self.navigationController setNavigationBarHidden:YES animated:YES];
-    [self buildForTurn:turn];
+    if (settings.themeIndex != old.themeIndex)
+        [self themeChanged];
+    if (settings.pageTurn != old.pageTurn)
+        [self buildForTurn:settings.pageTurn];
+}
+
+/// New ink and paper: every picture is drawn again, the old ones (and any still being drawn) go.
+- (void)themeChanged {
+    self.themeEpoch++;
+    [self.pictures removeAllObjects];
+    [self.pending removeAllObjects];
+    [self removeDetails];
+    RDReaderTheme *theme = self.settings.theme;
+    self.view.backgroundColor = ColorFromRGB(theme.backdropRGB);
+    for (UIImageView *view in self.pageViews.allValues) {
+        [self styleSheet:view];
+        view.image = nil;
+    }
+    for (RDPDFPageController *controller in self.pageControllers.objectEnumerator) {
+        [controller removeDetail];
+        [controller useBackdrop:theme.backdropRGB paper:theme.paperRGB ink:theme.inkRGB];
+        controller.paper.image = nil;
+    }
+    if (self.pager) {
+        NSUInteger page = self.currentPage;
+        [self drawPagedPage:page size:[self fittedSizeOfPage:page]];
+        if (page + 1 < self.pageSizes.count)
+            [self drawPagedPage:page + 1 size:[self fittedSizeOfPage:page + 1]];
+        if (page > 0)
+            [self drawPagedPage:page - 1 size:[self fittedSizeOfPage:page - 1]];
+    } else {
+        [self updateVisiblePages];
+    }
 }
 
 /// Switches between the column (Scroll) and the pager (Curl, Slide), keeping the page.
@@ -928,6 +1017,8 @@ static const NSInteger kPinTag = 452;
     };
     controller.view.frame = self.view.bounds;
     [controller.view layoutIfNeeded];
+    RDReaderTheme *theme = self.settings.theme;
+    [controller useBackdrop:theme.backdropRGB paper:theme.paperRGB ink:theme.inkRGB];
     controller.paper.frame = [RDPDFPageController fit:controller.pageSize in:self.view.bounds.size];
     UIImage *picture = [self.pictures objectForKey:@(page)];
     if (CGSizeEqualToSize(picture.size, controller.paper.bounds.size))
@@ -974,11 +1065,16 @@ static const NSInteger kPinTag = 452;
         return;
     NSUInteger generation = ++controller.detailGeneration, page = controller.page;
     CGFloat scale = zoom * [UIScreen mainScreen].scale;
-    CGPDFDocumentRef document = CGPDFDocumentRetain(self.document);
+    RDPDFDocument *document = self.document;
+    RDReaderTheme *theme = self.settings.theme;
     dispatch_async(self.renderQueue, ^{
-        UIImage *piece =
-            RDRenderPDFPageRegion(CGPDFDocumentGetPage(document, page + 1), size, region, scale);
-        CGPDFDocumentRelease(document);
+        UIImage *piece = [document imageOfPage:page
+                                          size:size
+                                        region:region
+                                         scale:scale
+                                           ink:theme.inkRGB
+                                         paper:theme.paperRGB
+                                        corner:0];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (generation != controller.detailGeneration)
                 return; // zoomed or scrolled again since
@@ -1024,38 +1120,49 @@ static const NSInteger kPinTag = 452;
         return;
     [self.pending addObject:@(page)];
     CGFloat sharp = [UIScreen mainScreen].scale;
-    CGPDFDocumentRef document = CGPDFDocumentRetain(self.document);
+    RDPDFDocument *document = self.document;
+    RDReaderTheme *theme = self.settings.theme;
+    NSUInteger epoch = self.themeEpoch;
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.renderQueue, ^{
-        CGPDFPageRef pdfPage = CGPDFDocumentGetPage(document, page + 1);
         if (!haveFast) {
             CFTimeInterval start = CACurrentMediaTime();
-            UIImage *fast = RDRenderPDFPage(pdfPage, size, 1);
+            UIImage *fast = [document imageOfPage:page
+                                             size:size
+                                            scale:1
+                                              ink:theme.inkRGB
+                                            paper:theme.paperRGB
+                                           corner:kCorner];
             CFTimeInterval took = CACurrentMediaTime() - start;
             dispatch_async(dispatch_get_main_queue(), ^{
                 weakSelf.fastSeconds[@(page)] = @(took);
-                [weakSelf didDrawPagedPage:page picture:fast];
+                [weakSelf didDrawPagedPage:page picture:fast epoch:epoch];
             });
             if (took >= RDPDFCheapPageSeconds) {
-                CGPDFDocumentRelease(document);
                 dispatch_async(dispatch_get_main_queue(), ^{
                     [weakSelf.pending removeObject:@(page)];
                 });
                 return;
             }
         }
-        UIImage *picture = RDRenderPDFPage(pdfPage, size, sharp);
-        CGPDFDocumentRelease(document);
+        UIImage *picture = [document imageOfPage:page
+                                            size:size
+                                           scale:sharp
+                                             ink:theme.inkRGB
+                                           paper:theme.paperRGB
+                                          corner:kCorner];
         dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf didDrawPagedPage:page picture:picture];
+            [weakSelf didDrawPagedPage:page picture:picture epoch:epoch];
             [weakSelf.pending removeObject:@(page)];
         });
     });
 }
 
-- (void)didDrawPagedPage:(NSUInteger)page picture:(UIImage *)picture {
-    if (!self.pager)
+- (void)didDrawPagedPage:(NSUInteger)page picture:(UIImage *)picture epoch:(NSUInteger)epoch {
+    if (!self.pager || epoch != self.themeEpoch)
         return;
+    if (!picture)
+        picture = [self blankPageOfSize:[self fittedSizeOfPage:page]];
     NSUInteger cost =
         (NSUInteger)(picture.size.width * picture.size.height * picture.scale * picture.scale * 4);
     [self.pictures setObject:picture forKey:@(page) cost:cost];
