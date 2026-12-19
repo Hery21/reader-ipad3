@@ -1,3 +1,4 @@
+#import "RDEPUBPackage.h"
 #import "RDPageText.h"
 #import <UIKit/UIKit.h>
 
@@ -36,6 +37,11 @@
                      ink:(unsigned)ink
                    paper:(unsigned)paper
                   corner:(CGFloat)corner;
+
+/// The PDF's own table of contents, flattened in order with each entry's nesting level and the page
+/// it goes to (as `spineIndex`; NSNotFound for a heading that goes nowhere). Empty if it has none.
+/// Slow for a long book (about a second for 466 pages): call it from a background queue.
+- (NSArray<RDEPUBTOCEntry *> *)outlineEntries;
 
 /// The page's text with where each character is, in page points from the page's top left. Nil if
 /// it cannot be read; a page with no text (a picture) gives an empty RDPageText.

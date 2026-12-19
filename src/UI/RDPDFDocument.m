@@ -190,6 +190,54 @@ static void AppendCharacter(NSMutableString *string, NSMutableData *boxes, int c
         [boxes appendBytes:box length:4 * sizeof(double)];
 }
 
+/// Adds an outline and what is under it to `entries`, in reading order. Called with the lock held.
+- (void)addOutline:(fz_outline *)outline level:(NSUInteger)level to:(NSMutableArray *)entries {
+    for (; outline; outline = outline->next) {
+        int number = -1;
+        fz_try(_ctx) {
+            fz_location where = outline->page;
+            if (where.page < 0 && outline->uri)
+                where = fz_resolve_link(_ctx, _doc, outline->uri, NULL, NULL);
+            number = fz_page_number_from_location(_ctx, _doc, where);
+        }
+        fz_catch(_ctx) {
+            number = -1;
+        }
+        NSString *title = outline->title ? [NSString stringWithUTF8String:outline->title] : nil;
+        [entries addObject:[[RDEPUBTOCEntry alloc]
+                               initWithTitle:title.length ? title : @"Untitled"
+                                        path:nil
+                                    fragment:nil
+                                       level:level
+                                  spineIndex:number >= 0 && (NSUInteger)number < _pageCount
+                                                 ? (NSUInteger)number
+                                                 : NSNotFound]];
+        [self addOutline:outline->down level:level + 1 to:entries];
+    }
+}
+
+- (NSArray *)outlineEntries {
+    NSMutableArray *entries = [NSMutableArray array];
+    [_lock lock];
+    fz_outline *outline = NULL;
+    fz_var(outline);
+    CFTimeInterval started = CACurrentMediaTime();
+    fz_try(_ctx) {
+        outline = fz_load_outline(_ctx, _doc);
+        [self addOutline:outline level:0 to:entries];
+    }
+    fz_always(_ctx) {
+        fz_drop_outline(_ctx, outline);
+    }
+    fz_catch(_ctx) {
+        NSLog(@"RD pdf: could not read the contents: %s", fz_caught_message(_ctx));
+    }
+    [_lock unlock];
+    NSLog(@"RD pdf: contents: %lu entries in %.0f ms", (unsigned long)entries.count,
+          (CACurrentMediaTime() - started) * 1000);
+    return entries;
+}
+
 - (RDPageText *)textOfPage:(NSUInteger)index {
     if (index >= _pageCount)
         return nil;

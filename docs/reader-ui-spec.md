@@ -289,7 +289,10 @@ rebuild them with the build script.
   (Highlight, Colour, Note, Define, Remove, Copy); tap a highlight for its menu, tap a note icon to
   open the note; highlights are stored in the existing annotation store with the page number where an
   EPUB has the chapter; Notes lists them with the bookmarks and pins. A long press on blank page still
-  pins a note. Not yet: the Highlighter button (drag-to-highlight mode), drag handles, the new bar.
+  pins a note. Also built: **Contents** (the PDF's own outline, read in the background the first time the
+  button is tapped: about a second for a 466-page book) and the **Highlighter** (colour sheet, then one
+  finger drags across text to highlight it and two fingers scroll or zoom; the button shows a tick).
+  Not yet: drag handles, the new bar, the scrubber, Reflow, trim margins.
 
 ### 8.7 Build order for the PDF side
 - **P0 Spike**: text out of the two sample PDFs on the iPad (timing, accuracy, size).
