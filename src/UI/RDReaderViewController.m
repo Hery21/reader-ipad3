@@ -500,6 +500,7 @@ static NSString *JSLiteral(NSString *string) {
 // chapter, shows a finished page at once while the live page paints underneath.
 
 - (void)resetSnapshots {
+    [self.renderer pause];
     [self.renderer stop]; // its pictures were for a layout that is going away; it starts again at
                           // the next page event
     [self.overlayTimer invalidate];
@@ -589,14 +590,46 @@ static NSString *JSLiteral(NSString *string) {
     }
 }
 
-/// Once the current page has had time to paint for real, take any picture off it.
+/// Whether the live page, under any pictures laid over it, has finished painting.
+- (BOOL)livePageLooksPainted {
+    if (self.webView.alpha < 1 || self.pendingStart)
+        return NO;
+    for (UIView *overlay in self.overlays.allValues)
+        overlay.hidden = YES; // photograph the page itself, not our pictures of it
+    UIImage *image = [RDPageStore captureView:self.webView];
+    for (UIView *overlay in self.overlays.allValues)
+        overlay.hidden = NO;
+    return [RDPageStore
+               checkPicture:image
+                 background:ColorFromHex(self.settings.theme.background)] == RDPaintResultPainted;
+}
+
+/// Runs `action` once the live page has painted (or after about two and a half seconds, for a page
+/// that really is empty).
+- (void)afterLivePagePaints:(void (^)(void))action
+                 generation:(NSInteger)generation
+               attemptsLeft:(NSInteger)attempts {
+    if (generation != self.generation)
+        return;
+    if ([self livePageLooksPainted] || attempts <= 0)
+        return action();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                       [self afterLivePagePaints:action
+                                      generation:generation
+                                    attemptsLeft:attempts - 1];
+                   });
+}
+
+/// Once the current page has painted for real, take any picture off it.
 - (void)scheduleDropOfCurrentOverlay {
-    [self.overlayTimer invalidate];
-    self.overlayTimer = [NSTimer scheduledTimerWithTimeInterval:0.7
-                                                         target:self
-                                                       selector:@selector(dropCurrentOverlay)
-                                                       userInfo:nil
-                                                        repeats:NO];
+    __weak RDReaderViewController *weakSelf = self;
+    [self
+        afterLivePagePaints:^{
+            [weakSelf dropCurrentOverlay];
+        }
+                 generation:self.generation
+               attemptsLeft:12];
 }
 
 - (void)dropCurrentOverlay {
@@ -622,20 +655,24 @@ static NSString *JSLiteral(NSString *string) {
     if (!self.arrivalCover)
         return;
     UIView *cover = self.arrivalCover;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-                       if (self.arrivalCover != cover)
-                           return;
-                       [UIView animateWithDuration:0.15
-                           animations:^{
-                               cover.alpha = 0;
-                           }
-                           completion:^(BOOL finished) {
-                               [cover removeFromSuperview];
-                               if (self.arrivalCover == cover)
-                                   self.arrivalCover = nil;
-                           }];
-                   });
+    __weak RDReaderViewController *weakSelf = self;
+    [self
+        afterLivePagePaints:^{
+            RDReaderViewController *strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.arrivalCover != cover)
+                return;
+            [UIView animateWithDuration:0.15
+                animations:^{
+                    cover.alpha = 0;
+                }
+                completion:^(BOOL finished) {
+                    [cover removeFromSuperview];
+                    if (strongSelf.arrivalCover == cover)
+                        strongSelf.arrivalCover = nil;
+                }];
+        }
+                 generation:self.generation
+               attemptsLeft:12];
 }
 
 /// A page has just come to rest on screen: the background drawing starts (or carries on) from here
@@ -658,7 +695,8 @@ static NSString *JSLiteral(NSString *string) {
             [self cacheCurrentScreen]; // about to leave a page that has been painted: keep it
     } else if (pan.state == UIGestureRecognizerStateEnded ||
                pan.state == UIGestureRecognizerStateCancelled) {
-        [self.renderer resumeAfter:1.5]; // a new page, if there is one, will say so itself
+        if (!self.pendingStart)
+            [self.renderer resumeAfter:1.5]; // a new page, if there is one, will say so itself
     }
 }
 

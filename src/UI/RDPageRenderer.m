@@ -2,7 +2,7 @@
 #import "RDPageKey.h"
 
 static const NSTimeInterval kPaintWait =
-    0.35; // how long the iPad is given to paint a page before it is photographed
+    0.45; // how long the iPad is given to paint a page before it is photographed
 static const NSInteger kPaintAttempts = 3;
 
 @interface RDPageRenderer ()
@@ -59,13 +59,12 @@ static const NSInteger kPaintAttempts = 3;
     self.focusChapter = (NSInteger)chapter;
     self.focusPage = page;
     if (self.stopped) {
-        self.stopped = NO;
+        self.stopped = NO; // work begins at the next resumeAfter:
         self.working = NO;
-        [self scheduleStep:0.5];
     } else if (moved && self.working && labs(self.chapter - self.focusChapter) > 2) {
         self.working = NO; // the reader jumped far away: start again near them
+        self.waiting = NO;
         self.token++;
-        [self scheduleStep:0.1];
     }
 }
 
@@ -77,6 +76,8 @@ static const NSInteger kPaintAttempts = 3;
 
 - (void)resumeAfter:(NSTimeInterval)delay {
     self.paused = NO;
+    self.waiting = NO;
+    self.token++; // replaces any step already scheduled, so there is only ever one
     if (!self.stopped)
         [self scheduleStep:delay];
 }
@@ -90,6 +91,9 @@ static const NSInteger kPaintAttempts = 3;
     self.token++;
     [self.finished removeAllIndexes];
     [self.webView stopLoading];
+    // Every web view in the app shares one web thread, so a page left laid out here would still
+    // cost the reader's own page time whenever the view is resized. Replace it with an empty one.
+    [self.webView loadHTMLString:@"" baseURL:nil];
 }
 
 - (void)scheduleStep:(NSTimeInterval)delay {
