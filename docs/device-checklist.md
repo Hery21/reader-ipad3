@@ -1,8 +1,62 @@
 # Device checklist
 
 Walked through on the iPad (iOS 9.3.6, jailbroken, Carbon active) before a milestone is called done.
-Run both orientations. Add a check here in the same commit as the feature it covers.
+Run both orientations. Add a check here in the same commit as the feature it covers. Afterwards,
+`idevicesyslog --syslog-relay -m 'RD '` replays what happened, and `idevicecrashreport -e -k <dir>`
+fetches any crash.
 
-## Install
-- [ ] `./deploy.sh` installs the app and its icon appears.
-- [ ] The app opens and does not crash.
+✓ = seen working on the iPad (Dec 19 2026). ☐ = built, not yet seen.
+
+## Install and library
+- ✓ `./deploy.sh` installs the app; it opens without crashing.
+- ✓ `./push-book.sh book.epub` puts a book in the inbox; opening the app adds it (a duplicate is
+  recognised and cleared).
+- ✓ The library is a grid of covers with title and progress ("New" for unopened books).
+- ✓ Sort by Recent / Title / Added; the choice is remembered.
+- ✓ Holding a book offers "Delete Book, Keep Notes" and "Delete Book and Its Notes".
+- ☐ A PDF's cover is its first page.
+- ☐ "Open in 451" from another app (Safari, Mail, a files app) adds an .epub or .pdf.
+- ☐ Delete a book keeping its notes, add it again: its highlights and place come back.
+
+## EPUB reader
+- ✓ Opens at the saved place; progress % at the bottom of each page.
+- ✓ Page curl by swipe and by tapping the outer fifth of either side; the middle shows the bar.
+- ✓ The back of a curling page is in the theme's colour.
+- ✓ Crossing chapters forwards and back has no visible wait.
+- ✓ Rotating keeps the same text on screen (the page containing it).
+- ✓ Contents jumps to a chapter; Done closes it.
+- ✓ Settings ("Aa"): theme, text size A−/A+, line spacing, margins, brightness, font; A+ then A−
+  returns to the same page; settings are remembered.
+
+## EPUB annotations
+- ✓ Long-press selects a word; dragging extends by whole words; pages do not turn meanwhile.
+- ✓ Menu: Copy, Define (the first lookup takes seconds), Highlight, Note.
+- ✓ Tapping a highlight offers Colour, Note, Remove; colours change.
+- ✓ Notes: the editor opens; a margin icon appears; several notes in a paragraph share one icon
+  with a count and a list.
+- ✓ Highlighter: pick a colour first, drag to highlight, the bar stays, tap the button to stop.
+- ✓ Bookmark marks the page with a ribbon; tapping it again on that page removes it.
+- ✓ Notes list: highlights, notes and bookmarks in reading order; tap jumps; swipe deletes.
+- ☐ Highlights stay on their words after a font change and a rotation.
+- ☐ (Repair) a highlight whose offsets drifted is still drawn on its quote. Only testable with a
+  book whose text changed; not expected to happen.
+
+## PDF reader
+- ✓ Pages scroll smoothly; a page still being drawn shows white, never grey bars.
+- ✓ Go to Page jumps; the page number shows at the bottom.
+- ✓ The place (page and how far down) is kept when leaving and reopening, and after rotating.
+- ✓ Text pages sharpen to retina a moment after appearing; image-heavy pages stay 1x.
+- ✓ Bookmark adds a ribbon; Pages shows thumbnails (current page outlined, bookmarks marked); tap
+  jumps.
+- ☐ Holding a spot pins a note there; the pin stays put when zooming and rotating.
+- ☐ Tapping a pin opens its note; emptying it removes the pin.
+- ☐ Notes lists bookmarks and pins by page; tap jumps; swipe deletes.
+- ☐ Zoomed in (pinch), the visible part sharpens a moment after the zoom or a scroll ends.
+- ☐ Zooming out again, then rotating: no stray sharp pieces left over.
+
+## Robustness
+- ☐ Read a long book for a few minutes, cross many chapters, rotate several times: no crash, no
+  memory warning in the log (`grep -i memory`).
+- ☐ A large image-heavy PDF (The Broken Buddha): jump around with Go to Page and Pages; no crash.
+- ☐ `./deploy.sh --tests`, open the app once: the Core tests pass on the iPad too (then
+  `./deploy.sh` to put the normal app back).

@@ -85,31 +85,33 @@ Every guard was checked by breaking it and watching a test fail. Known limits: a
 
 **Running the tests on the iPad:** `./deploy.sh --tests` builds the app with the Core tests inside (`make DEVICE_TESTS=1`) and places `/var/mobile/Media/451/run-tests`. Open the app once: it runs the tests, shows the report on screen, logs `RDTEST` lines (`idevicesyslog --syslog-relay -m RDTEST`) and writes `/451/test-results.txt` (`afcclient get`). Do this before calling a milestone done.
 
-### M3: EPUB reader (UI) (in progress; see handoff.md for the detailed state)
+> **Dec 19:** EPUB rendering moved from `UIWebView` to native TextKit after the web view could not get smooth on the iPad 3 (see handoff.md and kybook-reader-architecture.md). The web-only parts of the M3/M4 items below (reader.js, jsdom tests, CSS columns, highlights by DOM spans) no longer apply; their native equivalents are built.
+
+### M3: EPUB reader (UI) (done, native; see handoff.md)
 Built: settings and CSS (`RDReaderSettings`), chapter loading with prepared HTML, scroll and paged modes (native paging with an empty screen at each end of a chapter), position save and restore, rotation, progress label, contents screen, links between chapters, the page-picture store, the paint check, and a background renderer. **Not built:** the settings panel (theme, font, size, spacing, margins, paged/scroll, brightness controls) and swiping past the end of a chapter in scroll mode. **Not yet smooth:** page painting on the iPad 3 (see handoff §6).
 1. ~~`reader.css` and `ReaderSettings`~~ done. 2. ~~Reader screen, chapter navigation~~ done. 3. ~~Scroll and paged modes~~ built. 4. ~~Position, rotation, progress~~ built. 5. TOC done; **settings panel and brightness slider still to do.**
 
-### M4: annotations
+### M4: annotations (done)
 1. Highlights: JS draws and removes them (jsdom tests), the selection menu item, the colour picker, tap-to-edit.
 2. Notes: popup editor, margin icon placement, stacking several notes in one paragraph (the grouping logic is tested in `web/`).
 3. Bookmarks.
 4. The per-book annotations list, with jump-to.
 5. Re-anchoring: when `quote` doesn't match at the stored offset, search nearby (tested).
 
-### M5: library and import
+### M5: library and import (done)
 1. Grid UI with cover, title and progress, plus sort options and delete.
 2. "Open in…" handler.
 3. ~~Inbox scan on launch and on return to the foreground~~ done (`/var/mobile/Media/451/Inbox`).
 4. `push-book.sh` on the Linux side (`afcclient put` into the inbox; `--documents` is refused for this app).
 5. Cover extraction for EPUB, thumbnail for PDF.
 
-### M6: PDF reader
+### M6: PDF reader (done; pins and zoom detail not yet seen on the iPad)
 1. Tiled page rendering with ±1 page kept in memory.
 2. Thumbnail strip, jump to page.
 3. Bookmarks and note pins (`x`, `y` normalised, tested in Core).
 4. Memory check against the large sample from Spike D.
 
-### M7: polish and acceptance
+### M7: polish and acceptance (checklist written: device-checklist.md)
 - Walk the whole checklist on the iPad, on both orientations.
 - Profile against the design §4 budget: page turn under 100 ms, a typical book opens in under 1.5 s.
 - Update `CLAUDE.md` and `design.md` with what was learned.

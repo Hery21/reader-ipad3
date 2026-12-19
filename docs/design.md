@@ -1,6 +1,8 @@
 # Reader for iPad 3: design
 
-Status: **approved** (Dec 16 2026). Plan: [plan.md](plan.md). Nothing here is built yet beyond the HelloPad feasibility test.
+Status: **approved** (Dec 16 2026), **built** (Dec 19). Plan: [plan.md](plan.md).
+
+> **Changed Dec 19:** EPUBs no longer render in a `UIWebView` (§3.1, §3.2's JS parts, §4's "one web view"). The iPad 3 painted web pages too slowly, so chapters are now native text laid out with TextKit (`RDTextFlow`, `RDTextChapter`) and turned with a page curl, as KyBook does (`kybook-reader-architecture.md`). Locations and annotations keep the same text offsets (§3.2). Paged mode uses a page curl rather than a slide, at the user's request. See handoff.md for the current design.
 
 ## 1. Goal and constraints
 

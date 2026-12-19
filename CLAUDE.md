@@ -11,7 +11,7 @@ A personal EPUB/PDF reader for the user's own **iPad 3 (A5X, 32-bit armv7, iOS 9
 
 ## Where we are (Dec 19 2026)
 
-M0-M2 done. **M3 is done with a native reader** (the web-view reader was too slow on the iPad 3 and was deleted on Dec 19; the last commit that has it is `746c770`): `RDTextFlow` (Core) turns chapter XHTML into text + style runs with source offsets, `RDTextChapter` lays it out in pages with TextKit (one container per page), `RDNativeReaderViewController` turns pages with a double-sided page curl, `RDSettingsViewController` changes theme/font/size/spacing/margins/brightness. Seen working on the iPad. See `docs/kybook-reader-architecture.md` for the model. Next: **M4 annotations** (selection is our own now: TextKit has no selection for a drawn page).
+M0-M6 are built (211 host tests): a **native EPUB reader** modelled on KyBook (`docs/kybook-reader-architecture.md`; the web-view reader was deleted on Dec 19, last in `746c770`), annotations (selection, highlights, notes, highlighter, bookmarks, notes list), the library grid with import, and the PDF reader. Most of it is seen working on the iPad; what is not is marked ☐ in `docs/device-checklist.md`. Next: walk those ☐ items with the user, a memory soak, then whatever the user asks (see handoff §7).
 
 ## Commands
 
