@@ -23,7 +23,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 static NSString *const kSettingsKey = @"RDReaderSettings";
-static const CGFloat kTopMargin = 48, kBottomMargin = 48;
+static const CGFloat kTopMargin = 64, kBottomMargin = 48;
 /// Laid-out chapters kept: the current one and its neighbours, plus one spare.
 static const NSUInteger kChaptersKept = 4;
 /// The share of the width at each side that turns the page when tapped.
@@ -834,7 +834,7 @@ static const CGFloat kTurnZone = 0.2;
 
 - (void)buildBar {
     CGFloat width = self.view.bounds.size.width;
-    self.bar = [[RDReaderBar alloc] initWithFrame:CGRectMake(24, 12, width - 48, 64)];
+    self.bar = [[RDReaderBar alloc] initWithFrame:CGRectMake(24, 6, width - 48, 52)];
     self.bar.title = self.book.title;
     [self.bar.backButton addTarget:self
                             action:@selector(closeBook)

@@ -286,7 +286,7 @@ rebuild them with the build script.
 reading theme's paper and ink, a "‹ Library" button, the title over the chapter (EPUB: the contents
 entry the reader is in, `RDLibraryQuery titleForSpineIndex:entries:`) or "Page n of N" (PDF), and
 round icon buttons that shrink when pressed (EPUB: Aa, Contents, Highlighter, Bookmark, Notes; PDF:
-Aa, Contents, Highlighter, Go to page, Pages, Bookmark, Notes). The highlighter button fills with
+Aa, Contents, Highlighter, Pages, Bookmark, Notes (Go to page was removed Dec 20; the bar is 52 pt tall)). The highlighter button fills with
 the chosen colour while on; the bookmark icon turns red and solid when the page is bookmarked. A tap
 in the middle shows or hides the bar; "‹" and "›" show faintly at the page edges for a moment when it
 appears (where those edges turn pages). The system bar is never shown in the readers now.

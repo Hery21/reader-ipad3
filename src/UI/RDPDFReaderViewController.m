@@ -1008,35 +1008,6 @@ static const NSInteger kPinTag = 452;
         }];
 }
 
-- (void)askForPage {
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:@"Go to Page"
-                         message:[NSString stringWithFormat:@"1 to %lu",
-                                                            (unsigned long)self.pageSizes.count]
-                  preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.keyboardType = UIKeyboardTypeNumberPad;
-        field.text = [NSString stringWithFormat:@"%lu", (unsigned long)self.currentPage + 1];
-    }];
-    __weak typeof(self) weakSelf = self;
-    __weak UIAlertController *weakAlert = alert;
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel"
-                                              style:UIAlertActionStyleCancel
-                                            handler:nil]];
-    [alert addAction:[UIAlertAction
-                         actionWithTitle:@"Go"
-                                   style:UIAlertActionStyleDefault
-                                 handler:^(UIAlertAction *action) {
-                                     NSInteger number =
-                                         weakAlert.textFields.firstObject.text.integerValue;
-                                     if (number < 1)
-                                         return;
-                                     [weakSelf scrollToPage:(NSUInteger)number - 1 fraction:0];
-                                     [weakSelf saveNow];
-                                 }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
 - (void)viewWillTransitionToSize:(CGSize)size
        withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
@@ -1233,7 +1204,7 @@ static const NSInteger kPinTag = 452;
 
 - (void)buildBar {
     CGFloat width = self.view.bounds.size.width;
-    self.bar = [[RDReaderBar alloc] initWithFrame:CGRectMake(24, 12, width - 48, 64)];
+    self.bar = [[RDReaderBar alloc] initWithFrame:CGRectMake(24, 6, width - 48, 52)];
     self.bar.title = self.book.title;
     [self.bar.backButton addTarget:self
                             action:@selector(closeBook)
@@ -1250,10 +1221,6 @@ static const NSInteger kPinTag = 452;
                                                  label:@"Highlighter"
                                                 target:self
                                                 action:@selector(highlighterTapped:)];
-    [self.bar addToolWithIcon:[RDLibraryIcons goToPage]
-                        label:@"Go to page"
-                       target:self
-                       action:@selector(askForPage)];
     [self.bar addToolWithIcon:[RDLibraryIcons pages]
                         label:@"Pages"
                        target:self

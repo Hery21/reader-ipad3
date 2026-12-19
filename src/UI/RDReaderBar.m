@@ -2,7 +2,7 @@
 #import "RDLibraryIcons.h"
 #import "RDSquashButton.h"
 
-static const CGFloat kButton = 44, kGap = 8, kEdge = 10;
+static const CGFloat kButton = 40, kGap = 8, kEdge = 10;
 
 @interface RDReaderBar ()
 @property (nonatomic, strong) UILabel *titleLabel, *subtitleLabel;
@@ -128,8 +128,8 @@ static const CGFloat kButton = 44, kGap = 8, kEdge = 10;
     CGFloat titleX = titleWidth > 0 ? (width - titleWidth) / 2 : left;
     if (titleWidth == 0)
         titleWidth = span;
-    self.titleLabel.frame = CGRectMake(titleX, middle - 21, titleWidth, 24);
-    self.subtitleLabel.frame = CGRectMake(titleX, middle + 2, titleWidth, 18);
+    self.titleLabel.frame = CGRectMake(titleX, middle - 20, titleWidth, 22);
+    self.subtitleLabel.frame = CGRectMake(titleX, middle + 2, titleWidth, 16);
 }
 
 - (void)setShown:(BOOL)shown animated:(BOOL)animated {

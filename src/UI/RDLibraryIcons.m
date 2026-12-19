@@ -206,12 +206,6 @@ static UIBezierPath *RibbonPath(void) {
     });
 }
 
-+ (UIImage *)goToPage {
-    return Icon(^{
-        DrawGlyph(@"#", [UIFont boldSystemFontOfSize:19]);
-    });
-}
-
 + (UIImage *)pages {
     return Icon(^{
         for (int row = 0; row < 2; row++)

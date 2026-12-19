@@ -18,7 +18,6 @@
 + (UIImage *)bookmark;
 + (UIImage *)bookmarkFilled;
 + (UIImage *)notes;
-+ (UIImage *)goToPage;
 + (UIImage *)pages;
 // The three page turns: a page with a curled corner, two squares side by side, two squares stacked.
 + (UIImage *)curlTurn;
