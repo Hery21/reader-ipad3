@@ -15,7 +15,7 @@
 #import "RDReaderSettings.h"
 #import "RDScrollStrip.h"
 #import "RDSelectionMenu.h"
-#import "RDSettingsViewController.h"
+#import "RDSettingsPanel.h"
 #import "RDTextPageView.h"
 #import "RDZipArchive.h"
 #import <QuartzCore/QuartzCore.h>
@@ -68,6 +68,7 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic, strong) RDReaderBar *bar;
 /// The floating menu over a selection or highlight, and the colour a plain Highlight uses.
 @property (nonatomic, weak) RDSelectionMenu *menu;
+@property (nonatomic, weak) RDSettingsPanel *panel; // the Aa card, while open
 @property (nonatomic) NSUInteger lastColor;
 @property (nonatomic, strong) UIButton *highlighterButton;
 @property (nonatomic, strong) UIButton *bookmarkButton;
@@ -1320,19 +1321,22 @@ static NSArray *HighlightColorNames(void) {
 }
 
 - (void)showSettings:(UIButton *)button {
+    [self.panel dismiss];
     __weak typeof(self) weakSelf = self;
-    RDSettingsViewController *settings =
-        [[RDSettingsViewController alloc] initWithSettings:self.settings
-                                                  onChange:^(RDReaderSettings *changed) {
-                                                      [weakSelf applySettings:changed];
-                                                  }];
-    UINavigationController *navigation =
-        [[UINavigationController alloc] initWithRootViewController:settings];
-    // A popover, so the page can be seen changing behind it.
-    navigation.modalPresentationStyle = UIModalPresentationPopover;
-    navigation.popoverPresentationController.sourceView = button;
-    navigation.popoverPresentationController.sourceRect = button.bounds;
-    [self presentViewController:navigation animated:YES completion:nil];
+    UIButton *aa = button;
+    self.panel = [RDSettingsPanel showInView:self.view
+        anchor:[self.view convertRect:button.bounds fromView:button]
+        settings:self.settings
+        fixedLayout:NO
+        onChange:^(RDReaderSettings *changed) {
+            [weakSelf applySettings:changed];
+        }
+        onClose:^{
+            [weakSelf.bar setTool:aa activeColor:nil];
+        }];
+    [self.bar setTool:button
+          activeColor:[RDLibraryTheme
+                          colorFromHex:self.settings.themeIndex >= 3 ? 0xFFB830 : 0xFF9B2F]];
 }
 
 - (void)applySettings:(RDReaderSettings *)settings {
@@ -1379,6 +1383,7 @@ static NSArray *HighlightColorNames(void) {
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
     [self.callout dismiss];
     [self.menu dismiss];
+    [self.panel dismiss];
     [coordinator
         animateAlongsideTransition:nil
                         completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {

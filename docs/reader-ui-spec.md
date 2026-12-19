@@ -297,7 +297,14 @@ five colour dots; a dot highlights in that colour and becomes the colour Highlig
 (remembered). On a tapped highlight: Note | Copy | Remove and the dots (its colour ringed; a dot
 changes it). There is no "Colour" word any more. It closes on any tap elsewhere, on scrolling and on
 rotation. EPUB highlight bands have rounded corners now (the PDF's already had).
-Not yet from the plan: drag handles, the Aa card, the Contents/Notes restyle.
+### 7d. Built: the Aa card (Dec 20)
+`RDSettingsPanel` replaces the system table in a popover (that class is deleted): a rounded card
+under the Aa button in the reading theme's colours, not dimming the page. Theme as six round swatches
+(each the theme's paper with an Aa in its ink, the chosen one ringed), text size with round − and +
+buttons around "20 pt", line spacing and margins and page turn as pill segments, a brightness slider,
+and the fonts each in its own face with a tick. A PDF gets only theme, brightness and page turn. The
+Aa button on the bar fills while the card is open; a tap outside, or turning the iPad, closes it.
+Not yet from the plan: drag handles, the Contents/Notes restyle.
 
 ### 8.6c Built so far (Dec 20)
 - **Look (P1)**: MuPDF drawing, six themes on pages, sheet pages, Aa panel for PDFs.

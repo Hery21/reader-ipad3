@@ -52,7 +52,7 @@ the native reader follows in `kybook-reader-architecture.md`.
     Each book keeps a `place` label ("Chapter 7 of 14") written by the readers when they save.
   - EPUB: `RDNativeReaderViewController` (the heart), `RDTextChapter` (TextKit: one
     `NSTextContainer` per page on one `NSLayoutManager`), `RDTextPageView` (+`RDTextPageBackView`),
-    `RDSettingsViewController`, `RDContentsViewController`, `RDNoteViewController`,
+    `RDSettingsPanel`, `RDContentsViewController`, `RDNoteViewController`,
     `RDAnnotationsViewController` (EPUB and PDF).
   - PDF: `RDPDFReaderViewController`, `RDPDFPagesViewController`, `RDPDFRender`.
 - `tests/core/` (own runner `RDTest.h`, 211 tests), `tests/fixtures/`, `samples/` (gitignored: three
