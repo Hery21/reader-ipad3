@@ -27,6 +27,11 @@
 - (RDHighlight *)highlightAtPoint:(CGPoint)point;
 /// The box around the part of `range` on this page, in this view, for placing a menu.
 - (CGRect)rectForCharacterRange:(NSRange)range;
+/// The notes behind the margin icon under `point` (several notes in one paragraph share an icon),
+/// or nil.
+- (NSArray<RDHighlight *> *)notesAtPoint:(CGPoint)point;
+/// The box around a highlight on this page, in this view (CGRectNull if it is not on it).
+- (CGRect)rectForHighlight:(RDHighlight *)highlight;
 @end
 
 /// The back of a page, seen while it curls over: plain paper in the theme's colour. It remembers

@@ -110,6 +110,64 @@ static UIColor *HighlightColor(NSUInteger index) {
     return nil;
 }
 
+- (CGRect)rectForHighlight:(RDHighlight *)highlight {
+    return [self rectForCharacterRange:[self rangeOfHighlight:highlight]];
+}
+
+/// The notes whose highlights start on this page, grouped by paragraph, in reading order.
+- (NSArray<NSArray<RDHighlight *> *> *)noteGroups {
+    NSRange page = [self.chapter characterRangeOfPage:self.page];
+    NSMutableArray *groups = [NSMutableArray array];
+    NSUInteger lastParagraph = NSNotFound;
+    for (RDHighlight *highlight in self.highlights) { // already in reading order
+        NSUInteger start = [self rangeOfHighlight:highlight].location;
+        if (!highlight.note.length || !NSLocationInRange(start, page))
+            continue;
+        NSUInteger paragraph = [self.chapter.flow paragraphStartAtIndex:start];
+        if (paragraph != lastParagraph)
+            [groups addObject:[NSMutableArray array]];
+        [groups.lastObject addObject:highlight];
+        lastParagraph = paragraph;
+    }
+    return groups;
+}
+
+/// Where a group's icon goes: in the right margin, level with its first note's first line.
+- (CGRect)iconRectForGroup:(NSArray<RDHighlight *> *)group {
+    RDHighlight *first = group.firstObject;
+    CGRect line =
+        [self rectForCharacterRange:NSMakeRange([self rangeOfHighlight:first].location, 1)];
+    CGFloat size = 22;
+    CGFloat centerX =
+        MIN(self.bounds.size.width - self.textOrigin.x / 2, self.bounds.size.width - size / 2 - 2);
+    return CGRectMake(centerX - size / 2, CGRectGetMidY(line) - size / 2, size, size);
+}
+
+- (NSArray<RDHighlight *> *)notesAtPoint:(CGPoint)point {
+    for (NSArray *group in self.noteGroups)
+        if (CGRectContainsPoint(CGRectInset([self iconRectForGroup:group], -12, -12), point))
+            return group;
+    return nil;
+}
+
+- (void)drawNoteIcons {
+    for (NSArray<RDHighlight *> *group in self.noteGroups) {
+        CGRect icon = [self iconRectForGroup:group];
+        [[HighlightColor(group.firstObject.colorIndex) colorWithAlphaComponent:0.95] setFill];
+        [[UIBezierPath bezierPathWithOvalInRect:icon] fill];
+        NSString *mark =
+            group.count > 1 ? [NSString stringWithFormat:@"%lu", (unsigned long)group.count] : @"✎";
+        NSDictionary *attributes = @{
+            NSFontAttributeName : [UIFont boldSystemFontOfSize:13],
+            NSForegroundColorAttributeName : [UIColor colorWithWhite:0.15 alpha:1]
+        };
+        CGSize size = [mark sizeWithAttributes:attributes];
+        [mark drawAtPoint:CGPointMake(CGRectGetMidX(icon) - size.width / 2,
+                                      CGRectGetMidY(icon) - size.height / 2)
+            withAttributes:attributes];
+    }
+}
+
 - (void)drawRect:(CGRect)rect {
     for (RDHighlight *highlight in self.highlights) {
         [HighlightColor(highlight.colorIndex) setFill];
@@ -129,6 +187,7 @@ static UIColor *HighlightColor(NSUInteger index) {
     NSRange glyphs = [layoutManager glyphRangeForTextContainer:self.container];
     [layoutManager drawBackgroundForGlyphRange:glyphs atPoint:self.textOrigin];
     [layoutManager drawGlyphsForGlyphRange:glyphs atPoint:self.textOrigin];
+    [self drawNoteIcons];
 
     NSDictionary *attributes = @{
         NSFontAttributeName : [UIFont systemFontOfSize:12],
