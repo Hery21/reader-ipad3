@@ -237,3 +237,33 @@ RDTest(textFlowFindsWhereAParagraphStarts) {
     RDAssertEqualInt(8, [flow paragraphStartAtIndex:12]);
     RDAssertEqualInt(8, [flow paragraphStartAtIndex:999]); // past the end: the last paragraph
 }
+
+RDTest(textFlowFindsAHighlightWhereItsOffsetsSay) {
+    RDTextFlow *flow = Flow(@"<p>The cat sat on the mat. The cat ran.</p>");
+    NSUInteger start = [flow sourceOffsetAtIndex:4], end = [flow sourceOffsetAtIndex:7];
+    NSRange found = [flow rangeOfHighlightFrom:start to:end quote:@"cat"];
+    RDAssertEqualInt(4, found.location);
+    RDAssertEqualInt(3, found.length);
+}
+
+RDTest(textFlowRepairsADriftedHighlightWithTheNearestCopyOfItsQuote) {
+    RDTextFlow *flow = Flow(@"<p>The cat sat on the mat. The cat ran.</p>");
+    // Offsets that now point at "sat": the quote "cat" is found nearby instead, the nearer copy.
+    NSUInteger start = [flow sourceOffsetAtIndex:8], end = [flow sourceOffsetAtIndex:11];
+    NSRange found = [flow rangeOfHighlightFrom:start to:end quote:@"cat"];
+    RDAssertEqualInt(4, found.location);
+    // Pointing near the second "cat" finds that one.
+    start = [flow sourceOffsetAtIndex:30];
+    end = [flow sourceOffsetAtIndex:33];
+    RDAssertEqualInt(28, [flow rangeOfHighlightFrom:start to:end quote:@"cat"].location);
+}
+
+RDTest(textFlowKeepsTheOffsetsWhenTheQuoteIsNowhere) {
+    RDTextFlow *flow = Flow(@"<p>The cat sat on the mat.</p>");
+    NSUInteger start = [flow sourceOffsetAtIndex:8], end = [flow sourceOffsetAtIndex:11];
+    NSRange found = [flow rangeOfHighlightFrom:start to:end quote:@"dog"];
+    RDAssertEqualInt(8, found.location); // better a slightly wrong highlight than a lost one
+    RDAssertEqualInt(3, found.length);
+    // An empty quote (an old highlight) also keeps its offsets.
+    RDAssertEqualInt(8, [flow rangeOfHighlightFrom:start to:end quote:@""].location);
+}

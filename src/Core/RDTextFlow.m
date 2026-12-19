@@ -503,6 +503,32 @@ static BOOL IsWordCharacter(NSString *string, NSUInteger i) {
     return start;
 }
 
+- (NSRange)rangeOfHighlightFrom:(NSUInteger)start to:(NSUInteger)end quote:(NSString *)quote {
+    NSUInteger from = [self indexAtSourceOffset:start];
+    NSUInteger to = MAX(from, [self indexAtSourceOffset:end]);
+    NSRange stored = NSMakeRange(from, to - from);
+    // The match check only saves a search (the nearest copy would be this one): no test can see it.
+    if (!quote.length || [[_string substringWithRange:stored] isEqualToString:quote])
+        return stored;
+    NSRange best = NSMakeRange(NSNotFound, 0);
+    NSUInteger bestDistance = NSUIntegerMax, length = _string.length;
+    NSRange search = NSMakeRange(0, length);
+    while (search.length) {
+        NSRange found = [_string rangeOfString:quote options:0 range:search];
+        if (found.location == NSNotFound)
+            break;
+        NSUInteger distance = found.location > from ? found.location - from : from - found.location;
+        if (distance < bestDistance) {
+            best = found;
+            bestDistance = distance;
+        }
+        if (found.location > from)
+            break; // later copies are only further away (a saving no test can see)
+        search = NSMakeRange(found.location + 1, length - found.location - 1);
+    }
+    return best.location == NSNotFound ? stored : best;
+}
+
 - (NSUInteger)indexAtSourceOffset:(NSUInteger)offset {
     const RDTextSegment *segments = (const RDTextSegment *)_segments.bytes;
     for (NSUInteger i = 0; i < self.segmentCount; i++) {

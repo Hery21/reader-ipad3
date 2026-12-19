@@ -89,6 +89,11 @@ typedef NS_ENUM(NSUInteger, RDTextBlock) {
 /// not count). Past the end: the start of the last paragraph.
 - (NSUInteger)paragraphStartAtIndex:(NSUInteger)index;
 
+/// Where a highlight saved as source offsets `start`...`end` with text `quote` is now. If the text
+/// there is not the quote (the offsets drifted), the copy of the quote nearest the old place;
+/// failing that (or with no quote), the old offsets as they are.
+- (NSRange)rangeOfHighlightFrom:(NSUInteger)start to:(NSUInteger)end quote:(NSString *)quote;
+
 @end
 
 NS_ASSUME_NONNULL_END
