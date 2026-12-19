@@ -32,6 +32,8 @@ static const CGFloat kPageSpacing = 12;
 @property (nonatomic)
     double currentFraction; // how far down the current page the top of the screen is
 @property (nonatomic) BOOL opened;
+/// Bumped whenever sharp zoomed-in pieces are thrown away, so a late one is not shown.
+@property (nonatomic) NSUInteger detailGeneration;
 @end
 
 @implementation RDPDFReaderViewController
@@ -188,6 +190,7 @@ static const CGFloat kPageSpacing = 12;
                                                    width:width
                                                  spacing:kPageSpacing];
     self.scrollView.zoomScale = 1;
+    self.detailGeneration++; // pieces still being drawn are for the old width
     for (UIView *view in self.pageViews.allValues)
         [view removeFromSuperview];
     [self.pageViews removeAllObjects];
@@ -534,13 +537,83 @@ static const NSInteger kPinTag = 452;
     return self.contentView;
 }
 
+- (void)scrollViewWillBeginZooming:(UIScrollView *)scrollView withView:(UIView *)view {
+    [self removeDetails];
+}
+
+- (void)scrollViewDidEndZooming:(UIScrollView *)scrollView
+                       withView:(UIView *)view
+                        atScale:(CGFloat)scale {
+    [self drawDetail];
+}
+
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
     [self saveNow];
+    [self drawDetail];
 }
 
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
-    if (!decelerate)
+    if (!decelerate) {
         [self saveNow];
+        [self drawDetail];
+    }
+}
+
+// ---- sharp pieces when zoomed in ----
+
+static const NSInteger kDetailTag = 453;
+
+- (void)removeDetails {
+    self.detailGeneration++;
+    for (UIView *view in self.pageViews.allValues)
+        [[view viewWithTag:kDetailTag] removeFromSuperview];
+}
+
+/// When zoomed in, draws just the part of each page on screen at the zoomed sharpness and lays it
+/// over the page picture. About one screen of pixels, whatever the zoom.
+- (void)drawDetail {
+    [self removeDetails];
+    CGFloat zoom = self.scrollView.zoomScale;
+    if (zoom < 1.05)
+        return;
+    NSUInteger generation = self.detailGeneration;
+    CGRect band = CGRectMake(
+        self.scrollView.contentOffset.x / zoom, self.scrollView.contentOffset.y / zoom,
+        self.scrollView.bounds.size.width / zoom, self.scrollView.bounds.size.height / zoom);
+    NSRange pages = [self.layout pagesFrom:CGRectGetMinY(band) to:CGRectGetMaxY(band)];
+    CGFloat width = self.contentView.bounds.size.width;
+    CGFloat scale = zoom * [UIScreen mainScreen].scale;
+    for (NSUInteger page = pages.location; page < NSMaxRange(pages); page++) {
+        CGFloat top = [self.layout topOfPage:page];
+        CGSize size = CGSizeMake(width, [self.layout heightOfPage:page]);
+        CGRect region = CGRectIntegral(CGRectIntersection(
+            CGRectOffset(band, 0, -top), CGRectMake(0, 0, size.width, size.height)));
+        if (CGRectIsEmpty(region))
+            continue;
+        CGPDFDocumentRef document = CGPDFDocumentRetain(self.document);
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(self.renderQueue, ^{
+            UIImage *piece = RDRenderPDFPageRegion(CGPDFDocumentGetPage(document, page + 1), size,
+                                                   region, scale);
+            CGPDFDocumentRelease(document);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf showDetail:piece page:page region:region generation:generation];
+            });
+        });
+    }
+}
+
+- (void)showDetail:(UIImage *)piece
+              page:(NSUInteger)page
+            region:(CGRect)region
+        generation:(NSUInteger)generation {
+    UIImageView *view = self.pageViews[@(page)];
+    if (generation != self.detailGeneration || !view)
+        return;
+    UIImageView *detail = [[UIImageView alloc] initWithImage:piece];
+    detail.frame = region;
+    detail.tag = kDetailTag;
+    [view insertSubview:detail atIndex:0]; // under the pins and the ribbon
 }
 
 - (void)toggleBar {
