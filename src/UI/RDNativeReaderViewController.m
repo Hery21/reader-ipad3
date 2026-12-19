@@ -847,10 +847,7 @@ static const CGFloat kTurnZone = 0.2;
                         label:@"Contents"
                        target:self
                        action:@selector(showContents)];
-    self.highlighterButton = [self.bar addToolWithIcon:[RDLibraryIcons highlighter]
-                                                 label:@"Highlighter"
-                                                target:self
-                                                action:@selector(highlighterTapped:)];
+    // The Highlighter button is gone (long-press selects); its mode below is not reachable now.
     self.bookmarkButton = [self.bar addToolWithIcon:[RDLibraryIcons bookmark]
                                               label:@"Bookmark"
                                              target:self

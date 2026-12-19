@@ -1217,10 +1217,7 @@ static const NSInteger kPinTag = 452;
                         label:@"Contents"
                        target:self
                        action:@selector(showContents)];
-    self.highlighterButton = [self.bar addToolWithIcon:[RDLibraryIcons highlighter]
-                                                 label:@"Highlighter"
-                                                target:self
-                                                action:@selector(highlighterTapped:)];
+    // The Highlighter button is gone (long-press selects); its mode below is not reachable now.
     [self.bar addToolWithIcon:[RDLibraryIcons pages]
                         label:@"Pages"
                        target:self
