@@ -225,6 +225,45 @@ static UIBezierPath *RibbonPath(void) {
     });
 }
 
++ (UIImage *)curlTurn {
+    return Icon(^{
+        UIBezierPath *page = [UIBezierPath bezierPath];
+        [page moveToPoint:CGPointMake(6, 3.5)];
+        [page addLineToPoint:CGPointMake(18, 3.5)];
+        [page addLineToPoint:CGPointMake(18, 14)];
+        [page addLineToPoint:CGPointMake(11, 20.5)];
+        [page addLineToPoint:CGPointMake(6, 20.5)];
+        [page closePath];
+        page.lineJoinStyle = kCGLineJoinRound;
+        Stroke(page);
+        // The turned-up corner.
+        UIBezierPath *fold = [UIBezierPath bezierPath];
+        [fold moveToPoint:CGPointMake(18, 14)];
+        [fold addLineToPoint:CGPointMake(11, 14)];
+        [fold addLineToPoint:CGPointMake(11, 20.5)];
+        fold.lineJoinStyle = kCGLineJoinRound;
+        Stroke(fold);
+    });
+}
+
++ (UIImage *)slideTurn {
+    return Icon(^{
+        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.5, 6.5, 8, 11)
+                                          cornerRadius:1.5]);
+        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(13.5, 6.5, 8, 11)
+                                          cornerRadius:1.5]);
+    });
+}
+
++ (UIImage *)scrollTurn {
+    return Icon(^{
+        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(6.5, 2.5, 11, 8)
+                                          cornerRadius:1.5]);
+        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(6.5, 13.5, 11, 8)
+                                          cornerRadius:1.5]);
+    });
+}
+
 + (UIImage *)check {
     return Icon(^{
         UIBezierPath *tick = [UIBezierPath bezierPath];

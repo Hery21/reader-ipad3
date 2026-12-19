@@ -1,4 +1,5 @@
 #import "RDSettingsPanel.h"
+#import "RDLibraryIcons.h"
 #import "RDLibraryTheme.h"
 #import "RDSquashButton.h"
 
@@ -121,8 +122,15 @@ static UILabel *Label(NSString *text, UIFont *font, UIColor *colour, CGRect fram
     *y += 24;
 }
 
-/// A row of equal pills, one filled: returns the container, whose buttons call `action` with their
-/// tag as the index.
+static const NSInteger kThumbTag = 900;
+
+/// Where the filled pill of a row of `count`... segments sits for segment `i`.
+static CGRect SegmentFrame(NSInteger i, CGFloat width) {
+    return CGRectMake(i * width + 3, 3, width - 6, 32);
+}
+
+/// A row of equal pills, one filled by a pill that glides: the buttons call `action` with their tag
+/// as the index.
 - (UIView *)segments:(NSArray<NSString *> *)titles
             selected:(NSInteger)selected
               action:(SEL)action
@@ -131,22 +139,108 @@ static UILabel *Label(NSString *text, UIFont *font, UIColor *colour, CGRect fram
     row.layer.cornerRadius = 19;
     row.layer.borderWidth = 1;
     row.layer.borderColor = [[self ink] colorWithAlphaComponent:0.2].CGColor;
+    row.tag = selected;
     CGFloat width = row.bounds.size.width / titles.count;
+    UIView *thumb = [[UIView alloc] initWithFrame:SegmentFrame(selected, width)];
+    thumb.tag = kThumbTag;
+    thumb.backgroundColor = [self accent];
+    thumb.layer.cornerRadius = 16;
+    [row addSubview:thumb];
     for (NSUInteger i = 0; i < titles.count; i++) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
-        button.frame = CGRectMake(i * width + 3, 3, width - 6, 32);
-        button.layer.cornerRadius = 16;
+        button.frame = SegmentFrame((NSInteger)i, width);
         button.tag = (NSInteger)i;
-        BOOL on = (NSInteger)i == selected;
-        button.backgroundColor = on ? [self accent] : [UIColor clearColor];
         [button setTitle:titles[i] forState:UIControlStateNormal];
-        [button setTitleColor:on ? [self onAccent] : [self ink] forState:UIControlStateNormal];
-        button.titleLabel.font =
-            [UIFont systemFontOfSize:14 weight:on ? UIFontWeightSemibold : UIFontWeightRegular];
         [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
         [row addSubview:button];
     }
+    [self styleSegments:row selected:selected];
     return row;
+}
+
+/// The pill under the chosen title; the titles' colours follow.
+- (void)styleSegments:(UIView *)row selected:(NSInteger)selected {
+    for (UIView *view in row.subviews) {
+        if (![view isKindOfClass:[UIButton class]])
+            continue;
+        UIButton *button = (UIButton *)view;
+        BOOL on = button.tag == selected;
+        [button setTitleColor:on ? [self onAccent] : [self ink] forState:UIControlStateNormal];
+        button.titleLabel.font =
+            [UIFont systemFontOfSize:14 weight:on ? UIFontWeightSemibold : UIFontWeightRegular];
+    }
+}
+
+/// Moves the filled pill to segment `index`, gliding.
+- (void)glideRow:(UIView *)row toIndex:(NSInteger)index {
+    UIView *thumb = [row viewWithTag:kThumbTag];
+    NSUInteger count = 0;
+    for (UIView *view in row.subviews)
+        if ([view isKindOfClass:[UIButton class]])
+            count++;
+    CGRect frame = SegmentFrame(index, row.bounds.size.width / count);
+    row.tag = index;
+    [self styleSegments:row selected:index];
+    [UIView animateWithDuration:0.4
+                          delay:0
+         usingSpringWithDamping:0.72
+          initialSpringVelocity:0
+                        options:UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+                         thumb.frame = frame;
+                     }
+                     completion:nil];
+}
+
+/// The page turn: three round buttons with a picture each (a curled page, two squares side by side,
+/// two stacked) and a word under it; a round fill glides to the chosen one.
+- (UIView *)turnRowAtY:(CGFloat)y selected:(NSInteger)selected {
+    UIView *row = [[UIView alloc] initWithFrame:CGRectMake(kPad, y, kWidth - 2 * kPad, 74)];
+    row.tag = selected;
+    NSArray *icons =
+        @[ [RDLibraryIcons curlTurn], [RDLibraryIcons slideTurn], [RDLibraryIcons scrollTurn] ];
+    NSArray *names = @[ @"Curl", @"Slide", @"Scroll" ];
+    CGFloat cell = row.bounds.size.width / 3;
+    UIView *thumb =
+        [[UIView alloc] initWithFrame:CGRectMake(selected * cell + (cell - 52) / 2, 0, 52, 52)];
+    thumb.tag = kThumbTag;
+    thumb.layer.cornerRadius = 26;
+    thumb.backgroundColor = [self accent];
+    [row addSubview:thumb];
+    for (NSUInteger i = 0; i < 3; i++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        button.frame = CGRectMake(i * cell + (cell - 52) / 2, 0, 52, 52);
+        button.layer.cornerRadius = 26;
+        button.layer.borderWidth = 1;
+        button.layer.borderColor = [[self ink] colorWithAlphaComponent:0.2].CGColor;
+        button.tag = (NSInteger)i;
+        button.accessibilityLabel = names[i];
+        [button setImage:icons[i] forState:UIControlStateNormal];
+        [button addTarget:self
+                      action:@selector(turnPicked:)
+            forControlEvents:UIControlEventTouchUpInside];
+        [row addSubview:button];
+        UILabel *name = Label(names[i], [UIFont systemFontOfSize:12], [self faint],
+                              CGRectMake(i * cell, 56, cell, 16));
+        name.textAlignment = NSTextAlignmentCenter;
+        name.tag = 800 + (NSInteger)i;
+        [row addSubview:name];
+    }
+    [self styleTurnRow:row selected:selected];
+    return row;
+}
+
+- (void)styleTurnRow:(UIView *)row selected:(NSInteger)selected {
+    for (UIView *view in row.subviews) {
+        if ([view isKindOfClass:[UIButton class]]) {
+            UIButton *button = (UIButton *)view;
+            BOOL on = button.tag == selected;
+            button.tintColor = on ? [self onAccent] : [self ink];
+            button.layer.borderWidth = on ? 0 : 1;
+        } else if ([view isKindOfClass:[UILabel class]]) {
+            ((UILabel *)view).textColor = view.tag == 800 + selected ? [self ink] : [self faint];
+        }
+    }
 }
 
 /// (Re)builds everything for the current settings: the card's colours, its rows.
@@ -254,11 +348,8 @@ static UILabel *Label(NSString *text, UIFont *font, UIColor *colour, CGRect fram
     y += 52;
 
     [self heading:@"Page turn" y:&y in:content];
-    [content addSubview:[self segments:@[ @"Curl", @"Slide", @"Scroll" ]
-                              selected:(NSInteger)s.pageTurn
-                                action:@selector(turnPicked:)
-                                     y:y]];
-    y += 52;
+    [content addSubview:[self turnRowAtY:y selected:(NSInteger)s.pageTurn]];
+    y += 86;
 
     if (!self.fixedLayout) {
         [self heading:@"Font" y:&y in:content];
@@ -330,6 +421,15 @@ static UILabel *Label(NSString *text, UIFont *font, UIColor *colour, CGRect fram
         [self build];
 }
 
+/// The same, a moment later: re-laying out the page takes the main thread for a third of a second,
+/// and the glide should be seen to start first.
+- (void)changeSoon:(void (^)(RDReaderSettings *next))change {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.06 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                       [self change:change rebuild:NO];
+                   });
+}
+
 - (void)themePicked:(UIButton *)swatch {
     [self
          change:^(RDReaderSettings *next) {
@@ -359,31 +459,29 @@ static UILabel *Label(NSString *text, UIFont *font, UIColor *colour, CGRect fram
 }
 
 - (void)spacingPicked:(UIButton *)button {
-    [self
-         change:^(RDReaderSettings *next) {
-             [next setThemeIndex:next.themeIndex
-                       fontIndex:next.fontIndex
-                        fontSize:next.fontSize
-                     lineSpacing:[SpacingValues()[button.tag] doubleValue]
-                          margin:next.margin
-                           paged:next.paged
-                      brightness:next.brightness];
-         }
-        rebuild:YES];
+    [self glideRow:button.superview toIndex:button.tag];
+    [self changeSoon:^(RDReaderSettings *next) {
+        [next setThemeIndex:next.themeIndex
+                  fontIndex:next.fontIndex
+                   fontSize:next.fontSize
+                lineSpacing:[SpacingValues()[button.tag] doubleValue]
+                     margin:next.margin
+                      paged:next.paged
+                 brightness:next.brightness];
+    }];
 }
 
 - (void)marginPicked:(UIButton *)button {
-    [self
-         change:^(RDReaderSettings *next) {
-             [next setThemeIndex:next.themeIndex
-                       fontIndex:next.fontIndex
-                        fontSize:next.fontSize
-                     lineSpacing:next.lineSpacing
-                          margin:[MarginValues()[button.tag] doubleValue]
-                           paged:next.paged
-                      brightness:next.brightness];
-         }
-        rebuild:YES];
+    [self glideRow:button.superview toIndex:button.tag];
+    [self changeSoon:^(RDReaderSettings *next) {
+        [next setThemeIndex:next.themeIndex
+                  fontIndex:next.fontIndex
+                   fontSize:next.fontSize
+                lineSpacing:next.lineSpacing
+                     margin:[MarginValues()[button.tag] doubleValue]
+                      paged:next.paged
+                 brightness:next.brightness];
+    }];
 }
 
 - (void)fontPicked:(UIButton *)row {
@@ -401,11 +499,22 @@ static UILabel *Label(NSString *text, UIFont *font, UIColor *colour, CGRect fram
 }
 
 - (void)turnPicked:(UIButton *)button {
-    [self
-         change:^(RDReaderSettings *next) {
-             next.pageTurn = (RDPageTurn)button.tag;
-         }
-        rebuild:YES];
+    UIView *row = button.superview;
+    UIView *thumb = [row viewWithTag:kThumbTag];
+    row.tag = button.tag;
+    [self styleTurnRow:row selected:button.tag];
+    [UIView animateWithDuration:0.4
+                          delay:0
+         usingSpringWithDamping:0.72
+          initialSpringVelocity:0
+                        options:UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+                         thumb.center = button.center;
+                     }
+                     completion:nil];
+    [self changeSoon:^(RDReaderSettings *next) {
+        next.pageTurn = (RDPageTurn)button.tag;
+    }];
 }
 
 /// The slider is not rebuilt under the finger.
