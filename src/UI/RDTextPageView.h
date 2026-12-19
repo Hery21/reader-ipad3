@@ -17,6 +17,10 @@
 
 /// Characters (indexes into the chapter's flow) shown as selected; length 0 for none.
 @property (nonatomic) NSRange selection;
+/// The selection's colour; nil for the usual blue (the highlighter shows its own colour).
+@property (nonatomic, strong) UIColor *selectionColor;
+/// Highlight colour `index` (0...4: yellow, green, blue, pink, orange) as drawn on the page.
++ (UIColor *)highlightColor:(NSUInteger)index;
 /// This chapter's highlights; those on this page are drawn behind the text.
 @property (nonatomic, copy) NSArray<RDHighlight *> *highlights;
 

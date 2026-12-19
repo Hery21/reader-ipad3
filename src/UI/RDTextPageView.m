@@ -48,6 +48,10 @@ static UIColor *HighlightColor(NSUInteger index) {
     return [UIColor colorWithRed:c[0] green:c[1] blue:c[2] alpha:0.4];
 }
 
++ (UIColor *)highlightColor:(NSUInteger)index {
+    return HighlightColor(index);
+}
+
 - (NSTextContainer *)container {
     return [self.chapter containerForPage:self.page];
 }
@@ -177,7 +181,7 @@ static UIColor *HighlightColor(NSUInteger index) {
                                    }];
     }
     if (self.selection.length) {
-        [[UIColor colorWithRed:0.25 green:0.5 blue:1 alpha:0.3] setFill];
+        [self.selectionColor ?: [UIColor colorWithRed:0.25 green:0.5 blue:1 alpha:0.3] setFill];
         [self enumerateRectsForCharacterRange:self.selection
                                    usingBlock:^(CGRect box) {
                                        UIRectFillUsingBlendMode(box, kCGBlendModeNormal);

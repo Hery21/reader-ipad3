@@ -39,7 +39,8 @@ static const CGFloat kTurnZone = 0.2;
 /// do).
 @property (nonatomic) BOOL highlighting;
 @property (nonatomic, strong) UIPanGestureRecognizer *highlighterPan;
-@property (nonatomic, strong) UIButton *highlighterBadge;
+@property (nonatomic) NSUInteger highlighterColor;
+@property (nonatomic, strong) UIBarButtonItem *highlighterButton;
 /// Where the reader is: changed only when the reader turns a page, never by a relayout.
 @property (nonatomic, strong) RDLocation *anchor;
 /// Touched only on `queue`: flows by chapter, and laid-out chapters by chapter.
@@ -164,6 +165,10 @@ static const CGFloat kTurnZone = 0.2;
         [[UIMenuItem alloc] initWithTitle:@"Remove" action:@selector(removeHighlight:)]
     ];
 
+    self.highlighterButton = [[UIBarButtonItem alloc] initWithTitle:@"Highlighter"
+                                                              style:UIBarButtonItemStylePlain
+                                                             target:self
+                                                             action:@selector(highlighterTapped:)];
     self.navigationItem.rightBarButtonItems = @[
         [[UIBarButtonItem alloc] initWithTitle:@"Aa"
                                          style:UIBarButtonItemStylePlain
@@ -173,10 +178,7 @@ static const CGFloat kTurnZone = 0.2;
                                          style:UIBarButtonItemStylePlain
                                         target:self
                                         action:@selector(showContents)],
-        [[UIBarButtonItem alloc] initWithTitle:@"Highlighter"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(startHighlighting)]
+        self.highlighterButton
     ];
 
     RDLocation *saved = self.store.position;
@@ -467,7 +469,7 @@ static const CGFloat kTurnZone = 0.2;
         [self turnForward:NO];
     else if (x > width * (1 - kTurnZone))
         [self turnForward:YES];
-    else
+    else if (!self.highlighting) // the bar stays while highlighting: its button stops it
         [self.navigationController
             setNavigationBarHidden:!self.navigationController.navigationBarHidden
                           animated:YES];
@@ -492,6 +494,7 @@ static const CGFloat kTurnZone = 0.2;
         if (index == NSNotFound)
             return;
         self.selectionStartWord = [page.chapter.flow wordRangeAtIndex:index];
+        page.selectionColor = nil; // a selection, not the highlighter
         page.selection = self.selectionStartWord;
         [self setPageTurningEnabled:NO];
         break;
@@ -534,35 +537,53 @@ static const CGFloat kTurnZone = 0.2;
 
 // ---- highlighter mode ----
 
-- (void)startHighlighting {
+static NSArray *HighlightColorNames(void) {
+    return @[ @"Yellow", @"Green", @"Blue", @"Pink", @"Orange" ];
+}
+
+/// Off: pick a colour, then highlighting starts in it. On: stops.
+- (void)highlighterTapped:(UIBarButtonItem *)button {
+    if (self.highlighting) {
+        [self stopHighlighting];
+        return;
+    }
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:@"Highlight in"
+                                            message:nil
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    NSArray *names = HighlightColorNames();
+    for (NSUInteger i = 0; i < names.count; i++)
+        [sheet addAction:[UIAlertAction actionWithTitle:names[i]
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+                                                    [weakSelf startHighlightingInColor:i];
+                                                }]];
+    sheet.popoverPresentationController.barButtonItem = button;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)startHighlightingInColor:(NSUInteger)color {
+    [self clearSelection];
     self.highlighting = YES;
+    self.highlighterColor = color;
     self.highlighterPan.enabled = YES;
     [self setPageTurningEnabled:NO];
-    [self.navigationController setNavigationBarHidden:YES animated:YES];
-    if (!self.highlighterBadge) {
-        UIButton *badge = [UIButton buttonWithType:UIButtonTypeCustom];
-        [badge setTitle:@"Highlighting · tap to stop" forState:UIControlStateNormal];
-        [badge setTitleColor:[UIColor colorWithWhite:0.15 alpha:1] forState:UIControlStateNormal];
-        badge.titleLabel.font = [UIFont boldSystemFontOfSize:13];
-        badge.backgroundColor = [UIColor colorWithRed:1 green:0.86 blue:0.2 alpha:0.95];
-        badge.layer.cornerRadius = 14;
-        [badge addTarget:self
-                      action:@selector(stopHighlighting)
-            forControlEvents:UIControlEventTouchUpInside];
-        self.highlighterBadge = badge;
-    }
-    CGFloat width = 220;
-    self.highlighterBadge.frame =
-        CGRectMake((self.view.bounds.size.width - width) / 2, 10, width, 28);
-    self.highlighterBadge.autoresizingMask =
-        UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
-    [self.view addSubview:self.highlighterBadge];
+    self.highlighterButton.title = @"Highlighter ✓";
+    // The highlight colour, darkened enough to read on the bar.
+    CGFloat r, g, b, a;
+    [[RDTextPageView highlightColor:color] getRed:&r green:&g blue:&b alpha:&a];
+    self.highlighterButton.tintColor = [UIColor colorWithRed:r * 0.7
+                                                       green:g * 0.7
+                                                        blue:b * 0.7
+                                                       alpha:1];
 }
 
 - (void)stopHighlighting {
     self.highlighting = NO;
     self.highlighterPan.enabled = NO;
-    [self.highlighterBadge removeFromSuperview];
+    self.highlighterButton.title = @"Highlighter";
+    self.highlighterButton.tintColor = nil;
     [self clearSelection];
 }
 
@@ -580,6 +601,7 @@ static const CGFloat kTurnZone = 0.2;
         if (index == NSNotFound)
             return;
         self.selectionStartWord = [page.chapter.flow wordRangeAtIndex:index];
+        page.selectionColor = [RDTextPageView highlightColor:self.highlighterColor];
         page.selection = self.selectionStartWord;
         break;
     }
@@ -594,7 +616,7 @@ static const CGFloat kTurnZone = 0.2;
     }
     case UIGestureRecognizerStateEnded:
         if (page.selection.length) {
-            [self addHighlightFromSelection];
+            [self addHighlightFromSelectionInColor:self.highlighterColor];
             [self highlightsChanged];
         }
         break;
@@ -643,7 +665,7 @@ static const CGFloat kTurnZone = 0.2;
 }
 
 /// Saves the selection as a highlight and returns it.
-- (RDHighlight *)addHighlightFromSelection {
+- (RDHighlight *)addHighlightFromSelectionInColor:(NSUInteger)color {
     RDTextPageView *page = self.currentPage;
     RDTextFlow *flow = page.chapter.flow;
     return [self.store
@@ -651,11 +673,11 @@ static const CGFloat kTurnZone = 0.2;
                       start:[flow sourceOffsetAtIndex:page.selection.location]
                         end:[flow sourceOffsetAtIndex:NSMaxRange(page.selection) - 1] + 1
                       quote:self.selectedText
-                 colorIndex:0];
+                 colorIndex:color];
 }
 
 - (void)highlightSelection:(id)sender {
-    [self addHighlightFromSelection];
+    [self addHighlightFromSelectionInColor:0];
     [self highlightsChanged];
 }
 
@@ -663,7 +685,7 @@ static const CGFloat kTurnZone = 0.2;
     RDHighlight *highlight = self.menuHighlight;
     if (!highlight) {
         // Writing a note on a selection highlights it first.
-        highlight = [self addHighlightFromSelection];
+        highlight = [self addHighlightFromSelectionInColor:0];
         [self highlightsChanged];
     }
     [self clearSelection];
@@ -719,7 +741,7 @@ static const CGFloat kTurnZone = 0.2;
                                             message:nil
                                      preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
-    NSArray *names = @[ @"Yellow", @"Green", @"Blue", @"Pink", @"Orange" ];
+    NSArray *names = HighlightColorNames();
     for (NSUInteger i = 0; i < names.count; i++) {
         NSString *title =
             i == highlight.colorIndex ? [names[i] stringByAppendingString:@" ✓"] : names[i];
