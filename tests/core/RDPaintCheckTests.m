@@ -119,3 +119,13 @@ RDTest(everyColourChannelCounts) {
         SetCell(blueInk, 16, 8, row, 244, 236, 120); // ink that differs only in blue
     RDAssertEqualInt(RDPaintResultPainted, Check(blueInk));
 }
+
+RDTest(aMarginThatIsNearlyThePageColourIsFine) {
+    NSMutableData *grid = Grid(16, 16, 244, 236, 216);
+    for (NSUInteger row = 3; row < 12; row++)
+        SetCell(grid, 16, 8, row, 91, 70, 54);
+    for (NSUInteger i = 0; i < 16; i++)
+        SetCell(grid, 16, i, 0, 238, 230,
+                210); // a shade darker along the top, as text beside a narrow margin averages
+    RDAssertEqualInt(RDPaintResultPainted, Check(grid));
+}
