@@ -40,6 +40,8 @@
 
 /// The contents title of a chapter, for showing where an entry is.
 - (NSString *)titleOfChapter:(NSUInteger)spineIndex {
+    if (!self.contents)
+        return [NSString stringWithFormat:@"Page %lu", (unsigned long)spineIndex + 1];
     for (RDEPUBTOCEntry *entry in self.contents)
         if (entry.spineIndex == spineIndex)
             return entry.title;
@@ -49,6 +51,10 @@
 - (RDLocation *)locationOf:(id)annotation {
     if ([annotation isKindOfClass:[RDBookmark class]])
         return [(RDBookmark *)annotation location];
+    if ([annotation isKindOfClass:[RDPin class]]) {
+        RDPin *pin = annotation;
+        return [RDLocation locationWithSpineIndex:pin.page offset:(NSUInteger)(pin.y * 1000)];
+    }
     RDHighlight *highlight = annotation;
     return [RDLocation locationWithSpineIndex:highlight.spineIndex offset:highlight.start];
 }
@@ -86,6 +92,10 @@ static UIImage *Swatch(UIColor *color) {
         cell.textLabel.text = bookmark.label.length ? bookmark.label : @"Bookmark";
         cell.detailTextLabel.text = chapter;
         cell.imageView.image = Swatch([UIColor colorWithRed:0.85 green:0.25 blue:0.25 alpha:1]);
+    } else if ([annotation isKindOfClass:[RDPin class]]) {
+        cell.textLabel.text = [(RDPin *)annotation text];
+        cell.detailTextLabel.text = chapter;
+        cell.imageView.image = Swatch([UIColor colorWithRed:1 green:0.82 blue:0.2 alpha:1]);
     } else {
         RDHighlight *highlight = annotation;
         cell.textLabel.text = [NSString stringWithFormat:@"“%@”", highlight.quote];
