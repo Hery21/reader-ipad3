@@ -470,8 +470,8 @@ static const CGFloat kTurnZone = 0.2;
     RDHighlight *highlight = [self.currentPage highlightAtPoint:onPage];
     if (highlight) {
         self.menuHighlight = highlight;
-        [self showMenuForRange:[self.currentPage.chapter.flow indexAtSourceOffset:highlight.start]
-                           end:[self.currentPage.chapter.flow indexAtSourceOffset:highlight.end]];
+        NSRange range = [self.currentPage rangeOfHighlight:highlight];
+        [self showMenuForRange:range.location end:NSMaxRange(range)];
         return;
     }
     CGFloat x = [tap locationInView:self.view].x, width = self.view.bounds.size.width;

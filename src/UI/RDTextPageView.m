@@ -76,10 +76,11 @@ static UIColor *HighlightColor(NSUInteger index) {
 
 /// A highlight's characters in this chapter's flow.
 - (NSRange)rangeOfHighlight:(RDHighlight *)highlight {
-    RDTextFlow *flow = self.chapter.flow;
-    NSUInteger start = [flow indexAtSourceOffset:highlight.start];
-    NSUInteger end = MAX(start, [flow indexAtSourceOffset:highlight.end]);
-    return NSMakeRange(start, end - start);
+    // shortcut: a repaired place is found again on every draw, never saved; save it if books with
+    // drifted highlights turn up.
+    return [self.chapter.flow rangeOfHighlightFrom:highlight.start
+                                                to:highlight.end
+                                             quote:highlight.quote];
 }
 
 /// Calls `body` with each box (in this view) covering the part of `range` on this page.

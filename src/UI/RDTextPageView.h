@@ -36,6 +36,8 @@
 /// The notes behind the margin icon under `point` (several notes in one paragraph share an icon),
 /// or nil.
 - (NSArray<RDHighlight *> *)notesAtPoint:(CGPoint)point;
+/// A highlight's characters in this chapter's flow (repaired by its quote if its offsets drifted).
+- (NSRange)rangeOfHighlight:(RDHighlight *)highlight;
 /// The box around a highlight on this page, in this view (CGRectNull if it is not on it).
 - (CGRect)rectForHighlight:(RDHighlight *)highlight;
 @end
