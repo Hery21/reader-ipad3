@@ -126,11 +126,12 @@ static UIImage *Fitted(UIImage *image, CGSize size, CGFloat corner) {
         done(cached);
         return;
     }
-    NSString *path = [self.library coverPathForBook:book];
     NSString *pdfPath = book.format == RDBookFormatPDF ? [self.library filePathForBook:book] : nil;
     NSString *folder = [self.library.rootPath stringByAppendingPathComponent:@"Covers"];
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.queue, ^{
+        // Looked for now, not when asked: an earlier request for this book may have made the file.
+        NSString *path = [weakSelf.library coverPathForBook:book];
         UIImage *image = path ? [UIImage imageWithContentsOfFile:path] : nil;
         if (!image && pdfPath) {
             // A PDF's first page is drawn once, at a size good for any cell, and kept as a file
