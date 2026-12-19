@@ -292,7 +292,8 @@ static const NSUInteger kChaptersKept = 4;
 }
 
 // Pages are double-sided so the curl shows our own back (theme paper) instead of iOS's white:
-// the pager walks front, back, front, back...
+// the pager walks front, back, front, back... when the app sets a page itself it passes only the
+// front (iOS 9 refuses two for a spine at the edge).
 
 - (UIViewController *)backOf:(UIViewController *)front {
     UIViewController *back = [[UIViewController alloc] init];
@@ -367,7 +368,7 @@ static const NSUInteger kChaptersKept = 4;
     NSUInteger page =
         [chapter pageForCharacterIndex:[chapter.flow indexAtSourceOffset:self.anchor.offset]];
     UIViewController *front = [self pageControllerForChapter:self.anchor.spineIndex page:page];
-    [self.pager setViewControllers:@[ front, [self backOf:front] ]
+    [self.pager setViewControllers:@[ front ]
                          direction:UIPageViewControllerNavigationDirectionForward
                           animated:animated
                         completion:nil];
@@ -384,7 +385,7 @@ static const NSUInteger kChaptersKept = 4;
         return;
     self.turning = YES;
     __weak typeof(self) weakSelf = self;
-    [self.pager setViewControllers:@[ next, [self backOf:next] ]
+    [self.pager setViewControllers:@[ next ]
                          direction:forward ? UIPageViewControllerNavigationDirectionForward
                                            : UIPageViewControllerNavigationDirectionReverse
                           animated:YES
