@@ -17,7 +17,7 @@ M0-M2 done. **M3 is done with a native reader** (the web-view reader was too slo
 
 - `make check` — format check + Core tests (host, ObjC/GNUstep) + device build. **Run before every commit.** `make test`, `make test-core`, `make format`.
 - `./deploy.sh` — build and install on the USB-connected iPad (it must be jailbroken: re-run **Carbon** after every reboot). `./deploy.sh --tests` also runs the Core tests on the iPad (open the app once).
-- Books go in `/var/mobile/Media/451/Inbox/` (`afcclient put file.epub /451/Inbox/file.epub`); the app imports them when it opens.
+- Books: `./push-book.sh book.epub ...` copies them to `/var/mobile/Media/451/Inbox/` over USB; the app imports them when it opens or comes back. "Open in..." from other apps also works (`application:openURL:options:`).
 - Read the app on the device: `idevicesyslog --syslog-relay -m 'RD '` (replays recent history); crashes: `idevicecrashreport -e -k <dir>`. Details in `docs/environment.md`.
 - Mutation check a guard: `python3 -I tools/mutate.py <file> "<label>" "<old text>" "<new text>"`.
 - Commit with `git -c user.name=Hery21 -c user.email=Hery21@users.noreply.github.com commit ...` (no git identity is configured), subject `subsystem: imperative description` (`core`, `web`, `ui`, `build`, `docs`, `test`), plus the `Co-Authored-By` trailer the harness asks for. Keep commits small and meaningful.
