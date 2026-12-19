@@ -1,3 +1,4 @@
+#import "RDAnnotationStore.h"
 #import "RDTextChapter.h"
 #import <UIKit/UIKit.h>
 
@@ -13,6 +14,19 @@
 @property (nonatomic, readonly) RDTextChapter *chapter;
 @property (nonatomic, readonly) NSUInteger chapterIndex;
 @property (nonatomic, readonly) NSUInteger page;
+
+/// Characters (indexes into the chapter's flow) shown as selected; length 0 for none.
+@property (nonatomic) NSRange selection;
+/// This chapter's highlights; those on this page are drawn behind the text.
+@property (nonatomic, copy) NSArray<RDHighlight *> *highlights;
+
+/// The character under `point` (in this view), or NSNotFound if `point` is not on this page's
+/// text. With `nearest`, the closest character on the page instead, for dragging a selection.
+- (NSUInteger)characterIndexAtPoint:(CGPoint)point nearest:(BOOL)nearest;
+/// The highlight drawn under `point`, if any.
+- (RDHighlight *)highlightAtPoint:(CGPoint)point;
+/// The box around the part of `range` on this page, in this view, for placing a menu.
+- (CGRect)rectForCharacterRange:(NSRange)range;
 @end
 
 /// The back of a page, seen while it curls over: plain paper in the theme's colour. It remembers

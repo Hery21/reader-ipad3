@@ -30,10 +30,103 @@
     return self;
 }
 
-- (void)drawRect:(CGRect)rect {
+- (void)setSelection:(NSRange)selection {
+    _selection = selection;
+    [self setNeedsDisplay];
+}
+
+- (void)setHighlights:(NSArray<RDHighlight *> *)highlights {
+    _highlights = [highlights copy];
+    [self setNeedsDisplay];
+}
+
+/// Highlight colours, by colourIndex: yellow, green, blue, pink, orange.
+static UIColor *HighlightColor(NSUInteger index) {
+    static const CGFloat rgb[][3] = {
+        {1, 0.86, 0.2}, {0.45, 0.85, 0.4}, {0.4, 0.7, 1}, {1, 0.5, 0.7}, {1, 0.65, 0.3}};
+    const CGFloat *c = rgb[MIN(index, (NSUInteger)4)];
+    return [UIColor colorWithRed:c[0] green:c[1] blue:c[2] alpha:0.4];
+}
+
+- (NSTextContainer *)container {
+    return [self.chapter containerForPage:self.page];
+}
+
+/// A highlight's characters in this chapter's flow.
+- (NSRange)rangeOfHighlight:(RDHighlight *)highlight {
+    RDTextFlow *flow = self.chapter.flow;
+    NSUInteger start = [flow indexAtSourceOffset:highlight.start];
+    NSUInteger end = MAX(start, [flow indexAtSourceOffset:highlight.end]);
+    return NSMakeRange(start, end - start);
+}
+
+/// Calls `body` with each box (in this view) covering the part of `range` on this page.
+- (void)enumerateRectsForCharacterRange:(NSRange)range usingBlock:(void (^)(CGRect rect))body {
+    NSRange onPage = NSIntersectionRange(range, [self.chapter characterRangeOfPage:self.page]);
+    if (onPage.length == 0)
+        return;
     NSLayoutManager *layoutManager = self.chapter.layoutManager;
-    NSRange glyphs =
-        [layoutManager glyphRangeForTextContainer:[self.chapter containerForPage:self.page]];
+    NSRange glyphs = [layoutManager glyphRangeForCharacterRange:onPage actualCharacterRange:NULL];
+    CGPoint origin = self.textOrigin;
+    [layoutManager enumerateEnclosingRectsForGlyphRange:glyphs
+                               withinSelectedGlyphRange:glyphs
+                                        inTextContainer:self.container
+                                             usingBlock:^(CGRect rect, BOOL *stop) {
+                                                 body(CGRectOffset(rect, origin.x, origin.y));
+                                             }];
+}
+
+- (CGRect)rectForCharacterRange:(NSRange)range {
+    __block CGRect box = CGRectNull;
+    [self enumerateRectsForCharacterRange:range
+                               usingBlock:^(CGRect rect) {
+                                   box = CGRectUnion(box, rect);
+                               }];
+    return box;
+}
+
+- (NSUInteger)characterIndexAtPoint:(CGPoint)point nearest:(BOOL)nearest {
+    NSLayoutManager *layoutManager = self.chapter.layoutManager;
+    if ([layoutManager glyphRangeForTextContainer:self.container].length == 0)
+        return NSNotFound;
+    CGPoint inText = CGPointMake(point.x - self.textOrigin.x, point.y - self.textOrigin.y);
+    NSUInteger glyph = [layoutManager glyphIndexForPoint:inText inTextContainer:self.container];
+    if (!nearest) {
+        CGRect box = [layoutManager boundingRectForGlyphRange:NSMakeRange(glyph, 1)
+                                              inTextContainer:self.container];
+        if (!CGRectContainsPoint(CGRectInset(box, -10, -10), inText))
+            return NSNotFound;
+    }
+    return [layoutManager characterIndexForGlyphAtIndex:glyph];
+}
+
+- (RDHighlight *)highlightAtPoint:(CGPoint)point {
+    NSUInteger index = [self characterIndexAtPoint:point nearest:NO];
+    if (index == NSNotFound)
+        return nil;
+    for (RDHighlight *highlight in self.highlights)
+        if (NSLocationInRange(index, [self rangeOfHighlight:highlight]))
+            return highlight;
+    return nil;
+}
+
+- (void)drawRect:(CGRect)rect {
+    for (RDHighlight *highlight in self.highlights) {
+        [HighlightColor(highlight.colorIndex) setFill];
+        [self enumerateRectsForCharacterRange:[self rangeOfHighlight:highlight]
+                                   usingBlock:^(CGRect box) {
+                                       UIRectFillUsingBlendMode(box, kCGBlendModeNormal);
+                                   }];
+    }
+    if (self.selection.length) {
+        [[UIColor colorWithRed:0.25 green:0.5 blue:1 alpha:0.3] setFill];
+        [self enumerateRectsForCharacterRange:self.selection
+                                   usingBlock:^(CGRect box) {
+                                       UIRectFillUsingBlendMode(box, kCGBlendModeNormal);
+                                   }];
+    }
+    NSLayoutManager *layoutManager = self.chapter.layoutManager;
+    NSRange glyphs = [layoutManager glyphRangeForTextContainer:self.container];
     [layoutManager drawBackgroundForGlyphRange:glyphs atPoint:self.textOrigin];
     [layoutManager drawGlyphsForGlyphRange:glyphs atPoint:self.textOrigin];
 
