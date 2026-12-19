@@ -73,3 +73,31 @@ RDTest(emptyNamesStillGiveARealPath) {
     RDAssertTrue([key rangeOfString:@"//"].location == NSNotFound);
     RDAssertEqualInt(2, [key componentsSeparatedByString:@"/"].count - 1);
 }
+
+RDTest(aChapterHasAMarkerForAllItsPagesBeingDone) {
+    NSString *marker = [RDPageKey pathForBook:@"b"
+                                       layout:@"l"
+                                        width:768
+                                       height:1024
+                                      chapter:3
+                                         page:RDPageDone];
+    RDAssertEqualObjects(@"b/l-768x1024/3-done.jpg", marker);
+    RDAssertTrue(![marker isEqualToString:[RDPageKey pathForBook:@"b"
+                                                          layout:@"l"
+                                                           width:768
+                                                          height:1024
+                                                         chapter:3
+                                                            page:RDPageLast]]);
+    RDAssertTrue(![marker isEqualToString:[RDPageKey pathForBook:@"b"
+                                                          layout:@"l"
+                                                           width:768
+                                                          height:1024
+                                                         chapter:3
+                                                            page:0]]);
+    RDAssertTrue(![marker isEqualToString:[RDPageKey pathForBook:@"b"
+                                                          layout:@"l"
+                                                           width:768
+                                                          height:1024
+                                                         chapter:4
+                                                            page:RDPageDone]]);
+}

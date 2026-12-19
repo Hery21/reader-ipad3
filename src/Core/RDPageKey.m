@@ -1,6 +1,7 @@
 #import "RDPageKey.h"
 
 const NSInteger RDPageLast = -1;
+const NSInteger RDPageDone = -2;
 
 /// Only letters, digits, "_", "-" and "." survive, and ".." cannot appear: a name can never climb
 /// out of its folder.
@@ -39,7 +40,10 @@ static NSString *PlainName(NSString *name) {
                    height:(double)height
                   chapter:(NSUInteger)chapter
                      page:(NSInteger)page {
-    NSString *name = page == RDPageLast ? @"last" : [NSString stringWithFormat:@"%ld", (long)page];
+    NSString *name =
+        page == RDPageLast
+            ? @"last"
+            : (page == RDPageDone ? @"done" : [NSString stringWithFormat:@"%ld", (long)page]);
     return [NSString stringWithFormat:@"%@/%lu-%@.jpg",
                                       [self layoutFolderForBook:bookIdentifier
                                                          layout:layout

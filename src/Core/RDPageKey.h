@@ -7,6 +7,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// known before the page count is.
 extern const NSInteger RDPageLast;
 
+/// The `page` that names a marker, not a picture: every page of the chapter has been drawn and
+/// saved.
+extern const NSInteger RDPageDone;
+
 /// Where the picture of one page is kept, relative to the page cache folder:
 ///   <book>/<layout>-<width>x<height>/<chapter>-<page>.jpg
 /// A picture is only good for the layout and screen size it was taken with, so both are in the
