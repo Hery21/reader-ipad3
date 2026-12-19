@@ -123,6 +123,9 @@ extern const NSUInteger RDHighlightColorCount;
 @property (nonatomic, readonly) NSArray<RDBookmark *> *bookmarks;
 /// By page, then top to bottom.
 @property (nonatomic, readonly) NSArray<RDPin *> *pins;
+/// Highlights (and notes) and bookmarks together, in reading order; a bookmark comes before a
+/// highlight starting at the same place.
+@property (nonatomic, readonly) NSArray *annotationsInReadingOrder;
 /// Where the reader last was, or nil if never opened.
 @property (nonatomic, retain, nullable) RDLocation *position;
 
@@ -143,6 +146,11 @@ extern const NSUInteger RDHighlightColorCount;
 - (NSArray<RDHighlight *> *)highlightsInSpine:(NSUInteger)spineIndex;
 
 - (RDBookmark *)addBookmarkAtLocation:(RDLocation *)location label:(nullable NSString *)label;
+/// The bookmarks in chapter `spineIndex` at offsets from `start` up to (not including) `end`: the
+/// ones on a page that shows that stretch of text.
+- (NSArray<RDBookmark *> *)bookmarksInSpine:(NSUInteger)spineIndex
+                                       from:(NSUInteger)start
+                                         to:(NSUInteger)end;
 - (BOOL)removeBookmarkWithIdentifier:(NSString *)identifier;
 /// A nil, empty or whitespace-only label removes the label.
 - (nullable RDBookmark *)setLabel:(nullable NSString *)label

@@ -644,3 +644,43 @@ RDTest(aPathThatCannotBeReadIsAnErrorNotACorruptFile) {
                  isDirectory);
     RDAssertTrue(!Exists([path stringByAppendingString:@".bad"]));
 }
+
+static RDBookmark *Mark(RDAnnotationStore *store, NSUInteger spine, NSUInteger offset) {
+    return [store addBookmarkAtLocation:[RDLocation locationWithSpineIndex:spine offset:offset]
+                                  label:nil];
+}
+
+RDTest(bookmarksOnAPageAreThoseInsideItsRange) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    Mark(store, 1, 100);
+    RDBookmark *inside = Mark(store, 2, 100);
+    Mark(store, 2, 200); // the next page starts here
+    Mark(store, 2, 99);
+    NSArray *found = [store bookmarksInSpine:2 from:100 to:200];
+    RDAssertEqualInt(1, found.count);
+    RDAssertEqualObjects(inside.identifier, [[found objectAtIndex:0] identifier]);
+    RDAssertEqualInt(0, [store bookmarksInSpine:3 from:0 to:1000].count);
+}
+
+RDTest(annotationsInReadingOrderMixHighlightsAndBookmarks) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDHighlight *second = Add(store, 0, 50, 60);
+    RDBookmark *third = Mark(store, 1, 0);
+    RDBookmark *first = Mark(store, 0, 10);
+    RDHighlight *fourth = Add(store, 1, 0, 5); // same place as a bookmark: the bookmark comes first
+    NSArray *all = store.annotationsInReadingOrder;
+    RDAssertEqualInt(4, all.count);
+    RDAssertTrue([all objectAtIndex:0] == first);
+    RDAssertTrue([all objectAtIndex:1] == second);
+    RDAssertTrue([all objectAtIndex:2] == third);
+    RDAssertTrue([all objectAtIndex:3] == fourth);
+}
+
+RDTest(readingOrderComparesChaptersBeforeOffsets) {
+    RDAnnotationStore *store = [RDAnnotationStore emptyStore];
+    RDHighlight *later = Add(store, 1, 5, 9);
+    RDBookmark *earlier = Mark(store, 0, 999); // a bigger offset, but an earlier chapter
+    NSArray *all = store.annotationsInReadingOrder;
+    RDAssertTrue([all objectAtIndex:0] == earlier);
+    RDAssertTrue([all objectAtIndex:1] == later);
+}

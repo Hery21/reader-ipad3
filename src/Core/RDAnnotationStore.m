@@ -579,6 +579,38 @@ static BOOL LoadRecords(NSDictionary *dictionary, NSString *key, NSMutableArray 
     return bookmark;
 }
 
+- (NSArray *)bookmarksInSpine:(NSUInteger)spineIndex from:(NSUInteger)start to:(NSUInteger)end {
+    NSMutableArray *found = [NSMutableArray array];
+    for (RDBookmark *bookmark in _bookmarks) {
+        RDLocation *location = bookmark.location;
+        if (location.spineIndex == spineIndex && location.offset >= start && location.offset < end)
+            [found addObject:bookmark];
+    }
+    return found;
+}
+
+- (NSArray *)annotationsInReadingOrder {
+    // Both lists are already in reading order: merge them.
+    NSMutableArray *all = [NSMutableArray array];
+    NSUInteger h = 0, b = 0;
+    while (h < _highlights.count || b < _bookmarks.count) {
+        RDHighlight *highlight = h < _highlights.count ? [_highlights objectAtIndex:h] : nil;
+        RDBookmark *bookmark = b < _bookmarks.count ? [_bookmarks objectAtIndex:b] : nil;
+        BOOL bookmarkFirst =
+            bookmark && (!highlight || bookmark.location.spineIndex < highlight.spineIndex ||
+                         (bookmark.location.spineIndex == highlight.spineIndex &&
+                          bookmark.location.offset <= highlight.start));
+        if (bookmarkFirst) {
+            [all addObject:bookmark];
+            b++;
+        } else {
+            [all addObject:highlight];
+            h++;
+        }
+    }
+    return all;
+}
+
 - (RDBookmark *)bookmarkWithIdentifier:(NSString *)identifier {
     for (RDBookmark *bookmark in _bookmarks) {
         if ([bookmark.identifier isEqualToString:identifier])
