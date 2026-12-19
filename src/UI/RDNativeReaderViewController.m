@@ -391,11 +391,15 @@ static const NSUInteger kChaptersKept = 4;
                                                  onSelect:^(RDEPUBTOCEntry *entry) {
                                                      [weakSelf goToEntry:entry];
                                                  }];
-    [self.navigationController pushViewController:contents animated:YES];
+    // It closes itself (Done, or after a pick), so it is shown as a sheet, not pushed.
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:contents];
+    navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    [self presentViewController:navigation animated:YES completion:nil];
 }
 
 - (void)goToEntry:(RDEPUBTOCEntry *)entry {
-    [self.navigationController popToViewController:self animated:YES];
+    [self.navigationController setNavigationBarHidden:YES animated:YES];
     if (entry.spineIndex == NSNotFound || entry.spineIndex >= self.package.spine.count)
         return;
     NSUInteger offset = 0;
