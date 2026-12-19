@@ -1,5 +1,6 @@
 #import "RDAppDelegate.h"
 #import "RDInbox.h"
+#import "RDLaunchLog.h"
 #import "RDLibraryViewController.h"
 
 // Books are dropped here over USB (afcclient put) and imported when the app starts or comes to the
@@ -48,6 +49,7 @@ static NSString *RunDeviceTestsIfRequested(void) {
 
 - (BOOL)application:(UIApplication *)application
     didFinishLaunchingWithOptions:(NSDictionary *)options {
+    RDLaunchLog(@"didFinishLaunching begins");
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.window.backgroundColor = [UIColor whiteColor];
     // shortcut: the retired web reader kept page pictures here; delete them. Remove this line in a
@@ -88,7 +90,9 @@ static NSString *RunDeviceTestsIfRequested(void) {
     } else {
         if (self.library.wasRecovered)
             NSLog(@"RD library.json was damaged and has been set aside as library.json.bad");
+        RDLaunchLog(@"library opened");
         [self importInbox];
+        RDLaunchLog(@"inbox checked");
         UINavigationController *navigation = [[UINavigationController alloc]
             initWithRootViewController:[[RDLibraryViewController alloc]
                                            initWithLibrary:self.library
@@ -96,6 +100,7 @@ static NSString *RunDeviceTestsIfRequested(void) {
         self.window.rootViewController = navigation;
     }
     [self.window makeKeyAndVisible];
+    RDLaunchLog(@"didFinishLaunching ends");
     return YES;
 }
 

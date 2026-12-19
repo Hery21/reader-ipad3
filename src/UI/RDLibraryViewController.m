@@ -3,6 +3,7 @@
 #import "RDBookCell.h"
 #import "RDBookRowCell.h"
 #import "RDCoverLoader.h"
+#import "RDLaunchLog.h"
 #import "RDLibraryCollectionView.h"
 #import "RDLibraryHeaderView.h"
 #import "RDLibraryMenuView.h"
@@ -138,8 +139,14 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     [self applyTheme];
 }
 
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    RDLaunchLog(@"library on screen");
+}
+
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    RDLaunchLog(@"library will appear");
     [self.navigationController setNavigationBarHidden:YES animated:animated];
     NSInteger hour =
         [[NSCalendar currentCalendar] components:NSCalendarUnitHour fromDate:[NSDate date]].hour;
@@ -323,6 +330,7 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     [self.collectionView reloadData];
     [self layoutHeader];
     [self updateEmptyState];
+    RDLaunchLog(@"library reloaded");
 }
 
 /// What the card says about the book: when it was read and started, what is left, what has been

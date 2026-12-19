@@ -1,4 +1,5 @@
 #import "RDCoverLoader.h"
+#import "RDLaunchLog.h"
 #import "RDLibraryTheme.h"
 #import "RDPDFDocument.h"
 #import <QuartzCore/QuartzCore.h>
@@ -154,6 +155,7 @@ static UIImage *Fitted(UIImage *image, CGSize size, CGFloat corner) {
         }
         UIImage *cover = image ? Fitted(image, size, corner) : DrawnCover(book, size, corner);
         dispatch_async(dispatch_get_main_queue(), ^{
+            RDLaunchLog([@"cover ready: " stringByAppendingString:book.title]);
             [weakSelf.cache setObject:cover
                                forKey:key
                                  cost:(NSUInteger)(size.width * size.height * 4 * 4)];
