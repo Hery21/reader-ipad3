@@ -2,6 +2,16 @@
 
 @implementation RDLibraryCollectionView
 
+- (instancetype)initWithFrame:(CGRect)frame collectionViewLayout:(UICollectionViewLayout *)layout {
+    if ((self = [super initWithFrame:frame collectionViewLayout:layout]))
+        self.delaysContentTouches = NO;
+    return self;
+}
+
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view {
+    return YES;
+}
+
 - (BOOL)refusesAutomaticMove {
     return self.holdOffset && !self.dragging && !self.decelerating;
 }

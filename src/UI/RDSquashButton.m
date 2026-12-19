@@ -1,10 +1,18 @@
 #import "RDSquashButton.h"
+#import <QuartzCore/QuartzCore.h>
+
+/// A press is shown at least this long, so even a quick tap is seen to squash.
+static const CFTimeInterval kLeastPress = 0.14;
+
+@interface RDSquashButton ()
+@property (nonatomic) CFTimeInterval pressedAt;
+@end
 
 @implementation RDSquashButton
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame]))
-        _squash = 0.12;
+        _squash = 0.15;
     return self;
 }
 
@@ -16,7 +24,8 @@
     UIViewAnimationOptions options =
         UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState;
     if (highlighted) {
-        [UIView animateWithDuration:0.1
+        self.pressedAt = CACurrentMediaTime();
+        [UIView animateWithDuration:0.08
                               delay:0
                             options:options | UIViewAnimationOptionCurveEaseOut
                          animations:^{
@@ -27,8 +36,9 @@
         return;
     }
     // Let go: springs through a stretch (taller, narrower) and settles.
+    CFTimeInterval wait = MAX(0, kLeastPress - (CACurrentMediaTime() - self.pressedAt));
     [UIView animateWithDuration:0.5
-                          delay:0
+                          delay:wait
          usingSpringWithDamping:0.35
           initialSpringVelocity:0
                         options:options
