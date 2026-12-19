@@ -99,6 +99,9 @@ the native reader follows in `kybook-reader-architecture.md`.
   Build it once with `tools/build-mupdf.sh` (downloads ~55 MB, builds into `third_party/mupdf`, which is
   gitignored; the Makefile stops with a message if it is missing). Spike results and the plan for
   text, highlights and reflow are in `docs/reader-ui-spec.md` section 8.
+- The PDF curl is two-sided like the EPUB one (`RDPDFBackController` = plain theme paper as the back;
+  same rules: one controller without animation, front + back with it; data source alternates front
+  and back); the slide is single-sided.
 - The PDF reader follows the reading theme (shared `RDReaderSettings`): backdrop = paper darkened 8%,
   each page a sheet; Aa shows the settings panel with only theme, brightness and page turn
   (`fixedLayout`). Pictures are cached per theme (`themeEpoch` drops pictures drawn in an old one).

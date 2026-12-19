@@ -28,6 +28,19 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     return [RDLibraryTheme colorFromHex:rgb];
 }
 
+/// The back of a page, seen as it curls over: plain paper in the theme's colour.
+@interface RDPDFBackController : UIViewController
+@property (nonatomic) NSUInteger page; // the page whose back this is
+@property (nonatomic) unsigned paperRGB;
+@end
+
+@implementation RDPDFBackController
+- (void)loadView {
+    self.view = [[UIView alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    self.view.backgroundColor = [RDLibraryTheme colorFromHex:self.paperRGB];
+}
+@end
+
 /// One page of a PDF on its own, fitted to the screen, pinch to zoom: what the pager turns.
 @interface RDPDFPageController : UIViewController <UIScrollViewDelegate>
 @property (nonatomic) NSUInteger page;
@@ -717,7 +730,7 @@ static const NSInteger kPinTag = 452;
     NSUInteger page;
     UIView *view;
     if (self.pager) {
-        RDPDFPageController *controller = self.pager.viewControllers.firstObject;
+        RDPDFPageController *controller = [self shownPageController];
         if (!controller)
             return;
         page = controller.page;
@@ -1106,7 +1119,7 @@ static const NSInteger kPinTag = 452;
 - (void)setBrowsingEnabled:(BOOL)on {
     // In highlighter mode scrolling stays on, with two fingers, so one finger can highlight.
     self.scrollView.scrollEnabled = on || self.highlighting;
-    RDPDFPageController *controller = self.pager.viewControllers.firstObject;
+    RDPDFPageController *controller = [self shownPageController];
     controller.zoomer.scrollEnabled = on || self.highlighting;
     [self setPagerSwipes:on && !self.highlighting && controller.zoomer.zoomScale <= 1.01];
 }
@@ -1377,7 +1390,7 @@ static const NSInteger kPinTag = 452;
     NSUInteger page;
     UIView *view;
     if (self.pager) {
-        RDPDFPageController *controller = self.pager.viewControllers.firstObject;
+        RDPDFPageController *controller = [self shownPageController];
         if (!controller)
             return;
         page = controller.page;
@@ -1533,7 +1546,7 @@ static const NSInteger kPinTag = 452;
     NSUInteger page;
     UIView *view;
     if (self.pager) {
-        RDPDFPageController *controller = self.pager.viewControllers.firstObject;
+        RDPDFPageController *controller = [self shownPageController];
         page = controller.page;
         view = controller.paper;
     } else {
@@ -1664,6 +1677,7 @@ static const NSInteger kPinTag = 452;
                                                        : UIPageViewControllerTransitionStyleScroll
           navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
                         options:@{UIPageViewControllerOptionInterPageSpacingKey : @(kPageSpacing)}];
+    self.pager.doubleSided = turn == RDPageTurnCurl;
     self.pager.dataSource = self;
     self.pager.delegate = self;
     [self addChildViewController:self.pager];
@@ -1859,16 +1873,46 @@ static const NSInteger kPinTag = 452;
         paper.image = picture;
 }
 
+/// The back of `page`, for the curl (which is two-sided so the back is in the theme's paper, not
+/// UIKit's colour): the pager then walks front, back, front, back...
+- (UIViewController *)backOfPage:(NSUInteger)page {
+    RDPDFBackController *back = [[RDPDFBackController alloc] init];
+    back.page = page;
+    back.paperRGB = self.settings.theme.paperRGB;
+    back.view.frame = self.view.bounds;
+    return back;
+}
+
+/// The page controller on show (a curl in progress may also hold a back).
+- (RDPDFPageController *)shownPageController {
+    for (UIViewController *controller in self.pager.viewControllers)
+        if ([controller isKindOfClass:[RDPDFPageController class]])
+            return (RDPDFPageController *)controller;
+    return nil;
+}
+
 - (UIViewController *)pageViewController:(UIPageViewController *)pageViewController
       viewControllerBeforeViewController:(UIViewController *)viewController {
+    if ([viewController isKindOfClass:[RDPDFBackController class]])
+        return [self controllerForPage:[(RDPDFBackController *)viewController page]];
     NSUInteger page = [(RDPDFPageController *)viewController page];
-    return page > 0 ? [self controllerForPage:page - 1] : nil;
+    if (page == 0)
+        return nil;
+    return pageViewController.doubleSided ? [self backOfPage:page - 1]
+                                          : [self controllerForPage:page - 1];
 }
 
 - (UIViewController *)pageViewController:(UIPageViewController *)pageViewController
        viewControllerAfterViewController:(UIViewController *)viewController {
+    if ([viewController isKindOfClass:[RDPDFBackController class]]) {
+        NSUInteger next = [(RDPDFBackController *)viewController page] + 1;
+        return next < self.pageSizes.count ? [self controllerForPage:next] : nil;
+    }
     NSUInteger page = [(RDPDFPageController *)viewController page];
-    return page + 1 < self.pageSizes.count ? [self controllerForPage:page + 1] : nil;
+    if (page + 1 >= self.pageSizes.count)
+        return nil; // no sheet to curl over at the end of the book
+    return pageViewController.doubleSided ? [self backOfPage:page]
+                                          : [self controllerForPage:page + 1];
 }
 
 - (void)pageViewController:(UIPageViewController *)pageViewController
@@ -1876,8 +1920,7 @@ static const NSInteger kPinTag = 452;
     previousViewControllers:(NSArray<UIViewController *> *)previousViewControllers
         transitionCompleted:(BOOL)completed {
     if (completed)
-        [self pagedMovedTo:[(RDPDFPageController *)
-                                   pageViewController.viewControllers.firstObject page]];
+        [self pagedMovedTo:[self shownPageController].page];
 }
 
 - (void)pagedTap:(UITapGestureRecognizer *)tap {
@@ -1895,7 +1938,11 @@ static const NSInteger kPinTag = 452;
     NSUInteger next = forward ? page + 1 : page - 1;
     self.pagedTurning = YES;
     __weak typeof(self) weakSelf = self;
-    [self.pager setViewControllers:@[ [self controllerForPage:next] ]
+    // An animated two-sided curl needs the sheet it lands on, front and back; iOS 9 throws
+    // otherwise.
+    UIViewController *landing = [self controllerForPage:next];
+    [self.pager setViewControllers:self.pager.doubleSided ? @[ landing, [self backOfPage:next] ]
+                                                          : @[ landing ]
                          direction:forward ? UIPageViewControllerNavigationDirectionForward
                                            : UIPageViewControllerNavigationDirectionReverse
                           animated:YES
