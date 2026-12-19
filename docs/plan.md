@@ -85,12 +85,9 @@ Every guard was checked by breaking it and watching a test fail. Known limits: a
 
 **Running the tests on the iPad:** `./deploy.sh --tests` builds the app with the Core tests inside (`make DEVICE_TESTS=1`) and places `/var/mobile/Media/451/run-tests`. Open the app once: it runs the tests, shows the report on screen, logs `RDTEST` lines (`idevicesyslog --syslog-relay -m RDTEST`) and writes `/451/test-results.txt` (`afcclient get`). Do this before calling a milestone done.
 
-### M3: EPUB reader (UI)
-1. `reader.css` and `ReaderSettings` map theme, font, spacing and margins to CSS variables. The mapping is tested in Core or `web/`.
-2. `EPUBReaderViewController`: load a chapter into the web view, inject CSS and JS, chapter-to-chapter navigation.
-3. **Scroll mode**, then **paged mode** (using the spike results).
-4. Position save and restore (`RDLocation`), rotation handling, progress display (% plus chapter name).
-5. TOC screen, reader settings panel, brightness slider.
+### M3: EPUB reader (UI) (in progress; see handoff.md for the detailed state)
+Built: settings and CSS (`RDReaderSettings`), chapter loading with prepared HTML, scroll and paged modes (native paging with an empty screen at each end of a chapter), position save and restore, rotation, progress label, contents screen, links between chapters, the page-picture store, the paint check, and a background renderer. **Not built:** the settings panel (theme, font, size, spacing, margins, paged/scroll, brightness controls) and swiping past the end of a chapter in scroll mode. **Not yet smooth:** page painting on the iPad 3 (see handoff §6).
+1. ~~`reader.css` and `ReaderSettings`~~ done. 2. ~~Reader screen, chapter navigation~~ done. 3. ~~Scroll and paged modes~~ built. 4. ~~Position, rotation, progress~~ built. 5. TOC done; **settings panel and brightness slider still to do.**
 
 ### M4: annotations
 1. Highlights: JS draws and removes them (jsdom tests), the selection menu item, the colour picker, tap-to-edit.
@@ -102,8 +99,8 @@ Every guard was checked by breaking it and watching a test fail. Known limits: a
 ### M5: library and import
 1. Grid UI with cover, title and progress, plus sort options and delete.
 2. "Open in…" handler.
-3. `Inbox-USB` scan on launch and on return to the foreground.
-4. `push-book.sh` on the Linux side (`afcclient --documents`).
+3. ~~Inbox scan on launch and on return to the foreground~~ done (`/var/mobile/Media/451/Inbox`).
+4. `push-book.sh` on the Linux side (`afcclient put` into the inbox; `--documents` is refused for this app).
 5. Cover extraction for EPUB, thumbnail for PDF.
 
 ### M6: PDF reader
