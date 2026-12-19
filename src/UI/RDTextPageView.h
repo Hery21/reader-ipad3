@@ -14,3 +14,10 @@
 @property (nonatomic, readonly) NSUInteger chapterIndex;
 @property (nonatomic, readonly) NSUInteger page;
 @end
+
+/// The back of a page, seen while it curls over: plain paper in the theme's colour. It remembers
+/// its front so the reader knows where it is.
+@interface RDTextPageBackView : UIView
+- (instancetype)initWithFrame:(CGRect)frame front:(RDTextPageView *)front;
+@property (nonatomic, readonly) RDTextPageView *front;
+@end

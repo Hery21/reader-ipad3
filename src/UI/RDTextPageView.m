@@ -48,3 +48,17 @@
 }
 
 @end
+
+@implementation RDTextPageBackView
+
+- (instancetype)initWithFrame:(CGRect)frame front:(RDTextPageView *)front {
+    if ((self = [super initWithFrame:frame])) {
+        _front = front;
+        self.opaque = YES;
+        self.backgroundColor = front.chapter.backgroundColor;
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    }
+    return self;
+}
+
+@end

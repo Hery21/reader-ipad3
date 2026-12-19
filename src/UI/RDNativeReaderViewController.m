@@ -117,6 +117,7 @@ static const NSUInteger kChaptersKept = 4;
         initWithTransitionStyle:UIPageViewControllerTransitionStylePageCurl
           navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
                         options:nil];
+    self.pager.doubleSided = YES;
     self.pager.dataSource = self;
     self.pager.delegate = self;
     [self addChildViewController:self.pager];
@@ -290,9 +291,25 @@ static const NSUInteger kChaptersKept = 4;
     return (RDTextPageView *)self.pager.viewControllers.firstObject.view;
 }
 
-- (UIViewController *)pageViewController:(UIPageViewController *)pageViewController
-      viewControllerBeforeViewController:(UIViewController *)viewController {
-    RDTextPageView *page = (RDTextPageView *)viewController.view;
+// Pages are double-sided so the curl shows our own back (theme paper) instead of iOS's white:
+// the pager walks front, back, front, back...
+
+- (UIViewController *)backOf:(UIViewController *)front {
+    UIViewController *back = [[UIViewController alloc] init];
+    back.view = [[RDTextPageBackView alloc] initWithFrame:self.view.bounds
+                                                    front:(RDTextPageView *)front.view];
+    return back;
+}
+
+- (UIViewController *)frontAfter:(RDTextPageView *)page {
+    if (page.page + 1 < page.chapter.pageCount)
+        return [self pageControllerForChapter:page.chapterIndex page:page.page + 1];
+    if (page.chapterIndex + 1 >= self.package.spine.count)
+        return nil;
+    return [self pageControllerForChapter:page.chapterIndex + 1 page:0];
+}
+
+- (UIViewController *)frontBefore:(RDTextPageView *)page {
     if (page.page > 0)
         return [self pageControllerForChapter:page.chapterIndex page:page.page - 1];
     if (page.chapterIndex == 0)
@@ -301,13 +318,22 @@ static const NSUInteger kChaptersKept = 4;
 }
 
 - (UIViewController *)pageViewController:(UIPageViewController *)pageViewController
+      viewControllerBeforeViewController:(UIViewController *)viewController {
+    if ([viewController.view isKindOfClass:[RDTextPageBackView class]]) {
+        RDTextPageView *front = [(RDTextPageBackView *)viewController.view front];
+        return [self pageControllerForChapter:front.chapterIndex page:front.page];
+    }
+    UIViewController *previous = [self frontBefore:(RDTextPageView *)viewController.view];
+    return previous ? [self backOf:previous] : nil;
+}
+
+- (UIViewController *)pageViewController:(UIPageViewController *)pageViewController
        viewControllerAfterViewController:(UIViewController *)viewController {
-    RDTextPageView *page = (RDTextPageView *)viewController.view;
-    if (page.page + 1 < page.chapter.pageCount)
-        return [self pageControllerForChapter:page.chapterIndex page:page.page + 1];
-    if (page.chapterIndex + 1 >= self.package.spine.count)
-        return nil;
-    return [self pageControllerForChapter:page.chapterIndex + 1 page:0];
+    if ([viewController.view isKindOfClass:[RDTextPageBackView class]])
+        return [self frontAfter:[(RDTextPageBackView *)viewController.view front]];
+    // No back to curl over at the end of the book.
+    return [self frontAfter:(RDTextPageView *)viewController.view] ? [self backOf:viewController]
+                                                                   : nil;
 }
 
 - (void)pageViewController:(UIPageViewController *)pageViewController
@@ -340,8 +366,8 @@ static const NSUInteger kChaptersKept = 4;
     RDTextChapter *chapter = [self chapterAtIndex:self.anchor.spineIndex];
     NSUInteger page =
         [chapter pageForCharacterIndex:[chapter.flow indexAtSourceOffset:self.anchor.offset]];
-    [self.pager setViewControllers:@[ [self pageControllerForChapter:self.anchor.spineIndex
-                                                                page:page] ]
+    UIViewController *front = [self pageControllerForChapter:self.anchor.spineIndex page:page];
+    [self.pager setViewControllers:@[ front, [self backOf:front] ]
                          direction:UIPageViewControllerNavigationDirectionForward
                           animated:animated
                         completion:nil];
@@ -352,15 +378,13 @@ static const NSUInteger kChaptersKept = 4;
 }
 
 - (void)turnForward:(BOOL)forward {
-    UIViewController *current = self.pager.viewControllers.firstObject;
     UIViewController *next =
-        forward ? [self pageViewController:self.pager viewControllerAfterViewController:current]
-                : [self pageViewController:self.pager viewControllerBeforeViewController:current];
+        forward ? [self frontAfter:self.currentPage] : [self frontBefore:self.currentPage];
     if (!next || self.turning)
         return;
     self.turning = YES;
     __weak typeof(self) weakSelf = self;
-    [self.pager setViewControllers:@[ next ]
+    [self.pager setViewControllers:@[ next, [self backOf:next] ]
                          direction:forward ? UIPageViewControllerNavigationDirectionForward
                                            : UIPageViewControllerNavigationDirectionReverse
                           animated:YES
