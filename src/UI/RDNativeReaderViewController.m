@@ -4,6 +4,7 @@
 #import "RDContentsViewController.h"
 #import "RDEPUBPackage.h"
 #import "RDLocation.h"
+#import "RDNoteViewController.h"
 #import "RDReaderSettings.h"
 #import "RDSettingsViewController.h"
 #import "RDTextPageView.h"
@@ -147,6 +148,8 @@ static const CGFloat kTurnZone = 0.2;
     [self.pager.view addGestureRecognizer:press];
     [UIMenuController sharedMenuController].menuItems = @[
         [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(highlightSelection:)],
+        [[UIMenuItem alloc] initWithTitle:@"Colour" action:@selector(chooseColour:)],
+        [[UIMenuItem alloc] initWithTitle:@"Note" action:@selector(editNote:)],
         [[UIMenuItem alloc] initWithTitle:@"Define" action:@selector(defineSelection:)],
         [[UIMenuItem alloc] initWithTitle:@"Remove" action:@selector(removeHighlight:)]
     ];
@@ -428,8 +431,17 @@ static const CGFloat kTurnZone = 0.2;
         [self clearSelection];
         return;
     }
-    RDHighlight *highlight =
-        [self.currentPage highlightAtPoint:[tap locationInView:self.currentPage]];
+    CGPoint onPage = [tap locationInView:self.currentPage];
+    NSArray<RDHighlight *> *notes = [self.currentPage notesAtPoint:onPage];
+    if (notes.count == 1) {
+        [self openNoteForHighlight:notes.firstObject];
+        return;
+    }
+    if (notes.count > 1) {
+        [self chooseAmongNotes:notes];
+        return;
+    }
+    RDHighlight *highlight = [self.currentPage highlightAtPoint:onPage];
     if (highlight) {
         self.menuHighlight = highlight;
         [self showMenuForRange:[self.currentPage.chapter.flow indexAtSourceOffset:highlight.start]
@@ -520,8 +532,10 @@ static const CGFloat kTurnZone = 0.2;
     if (action == @selector(copy:) || action == @selector(highlightSelection:) ||
         action == @selector(defineSelection:))
         return selected;
-    if (action == @selector(removeHighlight:))
+    if (action == @selector(removeHighlight:) || action == @selector(chooseColour:))
         return self.menuHighlight != nil;
+    if (action == @selector(editNote:))
+        return selected || self.menuHighlight != nil;
     return NO;
 }
 
@@ -542,15 +556,99 @@ static const CGFloat kTurnZone = 0.2;
     [self presentViewController:dictionary animated:YES completion:nil];
 }
 
-- (void)highlightSelection:(id)sender {
+/// Saves the selection as a highlight and returns it.
+- (RDHighlight *)addHighlightFromSelection {
     RDTextPageView *page = self.currentPage;
     RDTextFlow *flow = page.chapter.flow;
-    [self.store addHighlightInSpine:page.chapterIndex
-                              start:[flow sourceOffsetAtIndex:page.selection.location]
-                                end:[flow sourceOffsetAtIndex:NSMaxRange(page.selection) - 1] + 1
-                              quote:self.selectedText
-                         colorIndex:0];
+    return [self.store
+        addHighlightInSpine:page.chapterIndex
+                      start:[flow sourceOffsetAtIndex:page.selection.location]
+                        end:[flow sourceOffsetAtIndex:NSMaxRange(page.selection) - 1] + 1
+                      quote:self.selectedText
+                 colorIndex:0];
+}
+
+- (void)highlightSelection:(id)sender {
+    [self addHighlightFromSelection];
     [self highlightsChanged];
+}
+
+- (void)editNote:(id)sender {
+    RDHighlight *highlight = self.menuHighlight;
+    if (!highlight) {
+        // Writing a note on a selection highlights it first.
+        highlight = [self addHighlightFromSelection];
+        [self highlightsChanged];
+    }
+    [self clearSelection];
+    if (highlight)
+        [self openNoteForHighlight:highlight];
+}
+
+- (void)openNoteForHighlight:(RDHighlight *)highlight {
+    NSString *identifier = highlight.identifier;
+    __weak typeof(self) weakSelf = self;
+    RDNoteViewController *editor = [[RDNoteViewController alloc]
+        initWithQuote:highlight.quote
+                 note:highlight.note ?: @""
+               onSave:^(NSString *text) {
+                   [weakSelf.store setNote:text forHighlightWithIdentifier:identifier];
+                   [weakSelf highlightsChanged];
+               }];
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:editor];
+    navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    [self presentViewController:navigation animated:YES completion:nil];
+}
+
+/// Several notes share one margin icon: pick which to open.
+- (void)chooseAmongNotes:(NSArray<RDHighlight *> *)notes {
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:nil
+                                            message:nil
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (RDHighlight *note in notes) {
+        NSString *title = note.note.length > 60
+                              ? [[note.note substringToIndex:60] stringByAppendingString:@"…"]
+                              : note.note;
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+                                                    [weakSelf openNoteForHighlight:note];
+                                                }]];
+    }
+    RDTextPageView *page = self.currentPage;
+    sheet.popoverPresentationController.sourceView = page;
+    sheet.popoverPresentationController.sourceRect = [page rectForHighlight:notes.firstObject];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)chooseColour:(id)sender {
+    RDHighlight *highlight = self.menuHighlight;
+    RDTextPageView *page = self.currentPage;
+    [self clearSelection];
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:nil
+                                            message:nil
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    NSArray *names = @[ @"Yellow", @"Green", @"Blue", @"Pink", @"Orange" ];
+    for (NSUInteger i = 0; i < names.count; i++) {
+        NSString *title =
+            i == highlight.colorIndex ? [names[i] stringByAppendingString:@" ✓"] : names[i];
+        [sheet addAction:[UIAlertAction
+                             actionWithTitle:title
+                                       style:UIAlertActionStyleDefault
+                                     handler:^(UIAlertAction *action) {
+                                         [weakSelf.store setColorIndex:i
+                                             forHighlightWithIdentifier:highlight.identifier];
+                                         [weakSelf highlightsChanged];
+                                     }]];
+    }
+    sheet.popoverPresentationController.sourceView = page;
+    sheet.popoverPresentationController.sourceRect = [page rectForHighlight:highlight];
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)removeHighlight:(id)sender {
