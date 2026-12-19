@@ -1,3 +1,4 @@
+#import "RDPageText.h"
 #import <UIKit/UIKit.h>
 
 /// A PDF opened with MuPDF: its page sizes, and pages drawn in a theme's ink and paper. Safe to
@@ -32,4 +33,8 @@
                      ink:(unsigned)ink
                    paper:(unsigned)paper
                   corner:(CGFloat)corner;
+
+/// The page's text with where each character is, in page points from the page's top left. Nil if
+/// it cannot be read; a page with no text (a picture) gives an empty RDPageText.
+- (RDPageText *)textOfPage:(NSUInteger)page;
 @end

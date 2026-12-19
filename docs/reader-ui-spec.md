@@ -281,6 +281,16 @@ as a gap in quotes. Licence: MuPDF is AGPLv3; fine for this personal app; do not
 without offering its source. The libraries are about 9 MB of build output, so keep them out of git and
 rebuild them with the build script.
 
+### 8.6c Built so far (Dec 20)
+- **Look (P1)**: MuPDF drawing, six themes on pages, sheet pages, Aa panel for PDFs.
+- **Text layer, stage 1 (P2)**: each page's text and character boxes are read in the background
+  (`RDPDFDocument textOfPage:` into the Core `RDPageText`: hit-testing, words, one box per line);
+  long-press a word to select it (drag to take in more words), then the same menu as the EPUB reader
+  (Highlight, Colour, Note, Define, Remove, Copy); tap a highlight for its menu, tap a note icon to
+  open the note; highlights are stored in the existing annotation store with the page number where an
+  EPUB has the chapter; Notes lists them with the bookmarks and pins. A long press on blank page still
+  pins a note. Not yet: the Highlighter button (drag-to-highlight mode), drag handles, the new bar.
+
 ### 8.7 Build order for the PDF side
 - **P0 Spike**: text out of the two sample PDFs on the iPad (timing, accuracy, size).
 - **P1 Look** (after the shared bar): themed backdrop, sheet pages, ink/paper colour map per theme (done in the drawing code with CoreGraphics, or Core Image's false-colour filter; chosen when built), the PDF Aa panel.

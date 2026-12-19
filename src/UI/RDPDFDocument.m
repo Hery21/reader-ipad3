@@ -165,6 +165,72 @@ static void RoundCorners(unsigned char *samples, int stride, int width, int heig
     return image;
 }
 
+/// Adds one character (two UTF-16 units for one beyond the basic plane) and its box.
+static void AppendCharacter(NSMutableString *string, NSMutableData *boxes, int code,
+                            const double *box) {
+    unichar units[2];
+    NSUInteger count = 1;
+    if (code <= 0 || code == 0x7F || (code < 32 && code != '\t' && code != '\n'))
+        code = code <= 0 ? 0xFFFD : ' ';
+    if (code > 0xFFFF) {
+        code -= 0x10000;
+        units[0] = (unichar)(0xD800 + (code >> 10));
+        units[1] = (unichar)(0xDC00 + (code & 0x3FF));
+        count = 2;
+    } else {
+        units[0] = (unichar)code;
+    }
+    [string appendString:[NSString stringWithCharacters:units length:count]];
+    for (NSUInteger i = 0; i < count; i++)
+        [boxes appendBytes:box length:4 * sizeof(double)];
+}
+
+- (RDPageText *)textOfPage:(NSUInteger)index {
+    if (index >= _pageCount)
+        return nil;
+    RDPageText *result = nil;
+    [_lock lock];
+    fz_page *page = NULL;
+    fz_stext_page *text = NULL;
+    fz_var(page);
+    fz_var(text);
+    fz_try(_ctx) {
+        page = fz_load_page(_ctx, _doc, (int)index);
+        fz_rect bounds = fz_bound_page(_ctx, page);
+        fz_stext_options options = {0};
+        text = fz_new_stext_page_from_page(_ctx, page, &options);
+        NSMutableString *string = [NSMutableString string];
+        NSMutableData *boxes = [NSMutableData data];
+        const double none[4] = {0, 0, 0, 0};
+        for (fz_stext_block *block = text->first_block; block; block = block->next) {
+            if (block->type != FZ_STEXT_BLOCK_TEXT)
+                continue;
+            for (fz_stext_line *line = block->u.t.first_line; line; line = line->next) {
+                for (fz_stext_char *c = line->first_char; c; c = c->next) {
+                    fz_rect rect = fz_rect_from_quad(c->quad);
+                    double box[4] = {rect.x0 - bounds.x0, rect.y0 - bounds.y0, rect.x1 - bounds.x0,
+                                     rect.y1 - bounds.y0};
+                    AppendCharacter(string, boxes, c->c, box);
+                }
+                AppendCharacter(string, boxes, '\n', none); // the end of a line
+            }
+            AppendCharacter(string, boxes, '\n', none); // and a gap after a block
+        }
+        result = [RDPageText pageTextWithString:string boxes:boxes];
+    }
+    fz_always(_ctx) {
+        fz_drop_stext_page(_ctx, text);
+        fz_drop_page(_ctx, page);
+    }
+    fz_catch(_ctx) {
+        NSLog(@"RD pdf: could not read the text of page %lu: %s", (unsigned long)index + 1,
+              fz_caught_message(_ctx));
+        result = nil;
+    }
+    [_lock unlock];
+    return result;
+}
+
 - (UIImage *)imageOfPage:(NSUInteger)page
                     size:(CGSize)size
                    scale:(CGFloat)scale

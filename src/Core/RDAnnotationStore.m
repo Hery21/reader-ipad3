@@ -618,11 +618,12 @@ static BOOL LoadRecords(NSDictionary *dictionary, NSString *key, NSMutableArray 
     NSMutableArray *all = [NSMutableArray array];
     NSUInteger h = 0, b = 0, p = 0;
     while (h < _highlights.count || b < _bookmarks.count || p < _pins.count) {
-        NSUInteger bookmarkPage =
-            b < _bookmarks.count ? [[_bookmarks objectAtIndex:b] location].spineIndex : NSNotFound;
-        NSUInteger highlightPage =
-            h < _highlights.count ? [[_highlights objectAtIndex:h] spineIndex] : NSNotFound;
-        NSUInteger pinPage = p < _pins.count ? [[_pins objectAtIndex:p] page] : NSNotFound;
+        RDBookmark *bookmark = b < _bookmarks.count ? [_bookmarks objectAtIndex:b] : nil;
+        RDHighlight *highlight = h < _highlights.count ? [_highlights objectAtIndex:h] : nil;
+        RDPin *pin = p < _pins.count ? [_pins objectAtIndex:p] : nil;
+        NSUInteger bookmarkPage = bookmark ? bookmark.location.spineIndex : NSNotFound;
+        NSUInteger highlightPage = highlight ? highlight.spineIndex : NSNotFound;
+        NSUInteger pinPage = pin ? pin.page : NSNotFound;
         if (bookmarkPage <= highlightPage && bookmarkPage <= pinPage && b < _bookmarks.count) {
             [all addObject:[_bookmarks objectAtIndex:b++]];
         } else if (highlightPage <= pinPage && h < _highlights.count) {

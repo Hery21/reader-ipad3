@@ -7,6 +7,7 @@
 #import "RDPDFDocument.h"
 #import "RDPDFDrawPlan.h"
 #import "RDPDFLayout.h"
+#import "RDPDFMarkupView.h"
 #import "RDPDFPagesViewController.h"
 #import "RDReaderSettings.h"
 #import "RDSettingsViewController.h"
@@ -17,6 +18,7 @@ static const CGFloat kPageSpacing = 12;
 static NSString *const kSettingsKey = @"RDReaderSettings"; // shared with the EPUB reader
 static const CGFloat kTurnZone = 0.2;
 static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a page
+static const NSInteger kMarkupTag = 454; // highlights and selection laid over a page
 static const CGFloat kCorner = 6;        // the rounded corners of a page sheet
 
 static UIColor *ColorFromRGB(unsigned rgb) {
@@ -129,6 +131,14 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 /// Bumped when the theme changes, so a picture drawn in the old one is thrown away.
 @property (nonatomic) NSUInteger themeEpoch;
 @property (nonatomic) CGFloat originalBrightness;
+/// Page text, read in the background: page -> RDPageText.
+@property (nonatomic, strong) NSCache *texts;
+@property (nonatomic, strong) NSMutableSet *textsRequested;
+/// What is selected (NSNotFound for no page when nothing is), and the highlight whose menu is open.
+@property (nonatomic) NSUInteger selectionPage;
+@property (nonatomic) NSRange selection;
+@property (nonatomic) NSRange selectionStartWord;
+@property (nonatomic, strong) RDHighlight *menuHighlight;
 @property (nonatomic, copy) NSArray *pageSizes; // [width, height] per page
 @property (nonatomic, strong) RDPDFLayout *layout;
 @property (nonatomic, strong) RDAnnotationStore *store;
@@ -173,6 +183,10 @@ static UIColor *ColorFromRGB(unsigned rgb) {
         _fastSeconds = [NSMutableDictionary dictionary];
         _pageControllers = [NSMapTable strongToWeakObjectsMapTable];
         _pending = [NSMutableSet set];
+        _texts = [[NSCache alloc] init];
+        _texts.countLimit = 60;
+        _textsRequested = [NSMutableSet set];
+        _selectionPage = NSNotFound;
         self.title = book.title;
         self.automaticallyAdjustsScrollViewInsets = NO;
     }
@@ -222,7 +236,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     [self.scrollView addSubview:self.contentView];
     [self.scrollView
         addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self
-                                                                     action:@selector(toggleBar)]];
+                                                                     action:@selector(columnTap:)]];
     [self.scrollView addGestureRecognizer:[[UILongPressGestureRecognizer alloc]
                                               initWithTarget:self
                                                       action:@selector(handlePress:)]];
@@ -261,6 +275,14 @@ static UIColor *ColorFromRGB(unsigned rgb) {
                                          style:UIBarButtonItemStylePlain
                                         target:self
                                         action:@selector(showNotes)]
+    ];
+
+    [UIMenuController sharedMenuController].menuItems = @[
+        [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(highlightSelection:)],
+        [[UIMenuItem alloc] initWithTitle:@"Colour" action:@selector(chooseColour:)],
+        [[UIMenuItem alloc] initWithTitle:@"Note" action:@selector(editNote:)],
+        [[UIMenuItem alloc] initWithTitle:@"Define" action:@selector(defineSelection:)],
+        [[UIMenuItem alloc] initWithTitle:@"Remove" action:@selector(removeHighlight:)]
     ];
 
     RDLocation *saved = self.store.position;
@@ -395,6 +417,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
         [self styleSheet:view];
         view.image = [self.pictures objectForKey:@(page)];
         view.userInteractionEnabled = YES; // for its pins
+        [self attachMarkupToView:view page:page];
         [self updateRibbonOnPageView:view page:page];
         [self updatePinsOnPageView:view page:page];
         [self.contentView addSubview:view];
@@ -626,31 +649,69 @@ static const NSInteger kPinTag = 452;
         NSLog(@"RD could not save bookmarks and pins: %@", error);
 }
 
-/// Holding a spot on a page pins a note there.
+/// Holding a word selects it (drag to take in more words); holding anywhere else pins a note there.
 - (void)handlePress:(UILongPressGestureRecognizer *)press {
-    if (press.state != UIGestureRecognizerStateBegan)
-        return;
+    switch (press.state) {
+    case UIGestureRecognizerStateBegan:
+        [self pressBegan:press];
+        break;
+    case UIGestureRecognizerStateChanged:
+        if (self.selectionPage != NSNotFound)
+            [self extendSelectionTo:[press locationInView:[self markupOfPage:self.selectionPage]]];
+        break;
+    case UIGestureRecognizerStateEnded:
+        if (self.selectionPage != NSNotFound) {
+            NSRange range = [self trimmedSelection];
+            if (range.length)
+                [self showMenuOnPage:self.selectionPage range:range];
+            else
+                [self clearSelection];
+        }
+        break;
+    case UIGestureRecognizerStateCancelled:
+    case UIGestureRecognizerStateFailed:
+        [self clearSelection];
+        break;
+    default:
+        break;
+    }
+}
+
+- (void)pressBegan:(UILongPressGestureRecognizer *)press {
     NSUInteger page;
-    double x, y;
+    UIView *view;
     if (self.pager) {
         RDPDFPageController *controller = self.pager.viewControllers.firstObject;
-        CGPoint point = [press locationInView:controller.paper];
-        CGSize size = controller.paper.bounds.size;
-        if (!controller || point.x < 0 || point.y < 0 || point.x > size.width ||
-            point.y > size.height)
-            return; // off the page
+        if (!controller)
+            return;
         page = controller.page;
-        x = point.x / size.width;
-        y = point.y / size.height;
+        view = controller.paper;
     } else {
         CGPoint point = [press locationInView:self.contentView];
         page = [self.layout pageAtY:point.y];
-        double top = [self.layout topOfPage:page], height = [self.layout heightOfPage:page];
-        if (point.y > top + height)
+        view = self.pageViews[@(page)];
+        if (!view || point.y > [self.layout topOfPage:page] + [self.layout heightOfPage:page])
             return; // in the gap between pages
-        x = point.x / self.contentView.bounds.size.width;
-        y = (point.y - top) / height;
     }
+    CGPoint local = [press locationInView:view];
+    if (!CGRectContainsPoint(view.bounds, local))
+        return; // off the page
+    [self clearSelection];
+    RDPDFMarkupView *markup = (RDPDFMarkupView *)[view viewWithTag:kMarkupTag];
+    RDPageText *text = [self.texts objectForKey:@(page)];
+    if (markup && text) {
+        CGPoint onPage = [markup pagePointFromViewPoint:local];
+        NSUInteger index = [text indexAtX:onPage.x y:onPage.y slop:3];
+        if (index != NSNotFound) {
+            [self beginSelectionOnPage:page index:index];
+            return;
+        }
+    }
+    [self pinOnPage:page x:local.x / view.bounds.size.width y:local.y / view.bounds.size.height];
+}
+
+/// A note pinned at a spot on a page (x and y as fractions of the page).
+- (void)pinOnPage:(NSUInteger)page x:(double)x y:(double)y {
     __weak typeof(self) weakSelf = self;
     [self
         editNoteTitled:[NSString stringWithFormat:@"Page %lu", (unsigned long)page + 1]
@@ -703,20 +764,36 @@ static const NSInteger kPinTag = 452;
     [self presentViewController:navigation animated:YES completion:nil];
 }
 
+/// How far down its page a note in the list is, to show a little above it: a pin has its place; a
+/// highlight is found by its first character (when the page's text has been read).
+- (double)fractionForNoteAt:(RDLocation *)location {
+    for (RDHighlight *highlight in [self.store highlightsInSpine:location.spineIndex]) {
+        if (highlight.start != location.offset)
+            continue;
+        RDPageText *text = [self.texts objectForKey:@(location.spineIndex)];
+        RDBox *line = [[text boxesForRange:NSMakeRange(highlight.start, 1)] firstObject];
+        double height = [self.pageSizes[location.spineIndex][1] doubleValue];
+        return line && height > 0 ? MAX(0, line.y0 / height - 0.1) : 0;
+    }
+    return MAX(0, location.offset / 1000.0 - 0.1); // a pin: its y in thousandths
+}
+
 - (void)showNotes {
     __weak typeof(self) weakSelf = self;
     RDAnnotationsViewController *list =
         [[RDAnnotationsViewController alloc] initWithAnnotations:self.store.pdfMarksInPageOrder
             contents:nil
             onSelect:^(RDLocation *location) {
-                // A pin's place is how far down its page it is; show a little above it.
-                double fraction = MAX(0, location.offset / 1000.0 - 0.1);
-                [weakSelf scrollToPage:location.spineIndex fraction:fraction];
+                [weakSelf scrollToPage:location.spineIndex
+                              fraction:[weakSelf fractionForNoteAt:location]];
                 [weakSelf saveNow];
             }
             onDelete:^(id mark) {
                 NSUInteger page = 0;
-                if ([mark isKindOfClass:[RDPin class]]) {
+                if ([mark isKindOfClass:[RDHighlight class]]) {
+                    page = [(RDHighlight *)mark spineIndex];
+                    [weakSelf.store removeHighlightWithIdentifier:[mark identifier]];
+                } else if ([mark isKindOfClass:[RDPin class]]) {
                     page = [(RDPin *)mark page];
                     [weakSelf.store removePinWithIdentifier:[mark identifier]];
                 } else {
@@ -725,6 +802,7 @@ static const NSInteger kPinTag = 452;
                 }
                 [weakSelf saveMarks];
                 [weakSelf refreshPage:page];
+                [weakSelf refreshMarkupOfPage:page];
             }];
     UINavigationController *navigation =
         [[UINavigationController alloc] initWithRootViewController:list];
@@ -890,6 +968,288 @@ static const NSInteger kPinTag = 452;
                         }];
 }
 
+// ---- text, selection and highlights ----
+
+- (UIView *)viewOfPage:(NSUInteger)page {
+    if (self.pager)
+        return [(RDPDFPageController *)[self.pageControllers objectForKey:@(page)] paper];
+    return self.pageViews[@(page)];
+}
+
+- (RDPDFMarkupView *)markupOfPage:(NSUInteger)page {
+    return (RDPDFMarkupView *)[[self viewOfPage:page] viewWithTag:kMarkupTag];
+}
+
+/// Puts the highlights-and-selection layer on a page's view (under its ribbon and pins).
+- (void)attachMarkupToView:(UIView *)view page:(NSUInteger)page {
+    RDPDFMarkupView *markup = [[RDPDFMarkupView alloc] initWithFrame:view.bounds];
+    markup.tag = kMarkupTag;
+    NSArray *size = self.pageSizes[page];
+    markup.pageSize = CGSizeMake([size[0] doubleValue], [size[1] doubleValue]);
+    [view addSubview:markup];
+    [self fillMarkup:markup page:page]; // the view is not in the page lists yet
+    [self requestTextForPage:page];
+}
+
+- (void)refreshMarkupOfPage:(NSUInteger)page {
+    [self fillMarkup:[self markupOfPage:page] page:page];
+}
+
+- (void)fillMarkup:(RDPDFMarkupView *)markup page:(NSUInteger)page {
+    markup.pageText = [self.texts objectForKey:@(page)];
+    markup.highlights = [self.store highlightsInSpine:page];
+    markup.selection = page == self.selectionPage ? self.selection : NSMakeRange(0, 0);
+}
+
+/// Reads a page's text in the background (after what is being drawn), once.
+- (void)requestTextForPage:(NSUInteger)page {
+    if ([self.texts objectForKey:@(page)] || [self.textsRequested containsObject:@(page)])
+        return;
+    [self.textsRequested addObject:@(page)];
+    RDPDFDocument *document = self.document;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(self.renderQueue, ^{
+        RDPageText *text = [document textOfPage:page];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf.textsRequested removeObject:@(page)];
+            if (!text)
+                return;
+            [weakSelf.texts setObject:text forKey:@(page)];
+            [weakSelf refreshMarkupOfPage:page];
+        });
+    });
+}
+
+/// While words are being selected the page must not scroll or turn under the finger.
+- (void)setBrowsingEnabled:(BOOL)on {
+    self.scrollView.scrollEnabled = on;
+    RDPDFPageController *controller = self.pager.viewControllers.firstObject;
+    controller.zoomer.scrollEnabled = on;
+    [self setPagerSwipes:on && controller.zoomer.zoomScale <= 1.01];
+}
+
+- (void)beginSelectionOnPage:(NSUInteger)page index:(NSUInteger)index {
+    self.selectionPage = page;
+    self.selectionStartWord = [[self.texts objectForKey:@(page)] wordRangeAtIndex:index];
+    self.selection = self.selectionStartWord;
+    [self refreshMarkupOfPage:page];
+    [self setBrowsingEnabled:NO];
+}
+
+/// Dragging takes in whole words, from where the press began to the word under the finger.
+- (void)extendSelectionTo:(CGPoint)point {
+    RDPDFMarkupView *markup = [self markupOfPage:self.selectionPage];
+    RDPageText *text = [self.texts objectForKey:@(self.selectionPage)];
+    if (!markup || !text)
+        return;
+    CGPoint onPage = [markup pagePointFromViewPoint:point];
+    NSUInteger index = [text nearestIndexAtX:onPage.x y:onPage.y];
+    if (index == NSNotFound)
+        return;
+    self.selection = NSUnionRange(self.selectionStartWord, [text wordRangeAtIndex:index]);
+    markup.selection = self.selection;
+}
+
+/// The selection without the spaces and line breaks at either end.
+- (NSRange)trimmedSelection {
+    RDPageText *text = [self.texts objectForKey:@(self.selectionPage)];
+    NSCharacterSet *blank = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSUInteger start = self.selection.location, end = NSMaxRange(self.selection);
+    end = MIN(end, text.length);
+    while (start < end && [blank characterIsMember:[text.string characterAtIndex:start]])
+        start++;
+    while (end > start && [blank characterIsMember:[text.string characterAtIndex:end - 1]])
+        end--;
+    return NSMakeRange(start, end - start);
+}
+
+- (NSString *)selectedText {
+    RDPageText *text = [self.texts objectForKey:@(self.selectionPage)];
+    return [RDLibraryQuery excerptOfText:[text stringWithRange:[self trimmedSelection]]
+                               maxLength:1000];
+}
+
+- (void)showMenuOnPage:(NSUInteger)page range:(NSRange)range {
+    RDPDFMarkupView *markup = [self markupOfPage:page];
+    CGRect box = [markup rectForRange:range];
+    if (!markup || CGRectIsNull(box))
+        return;
+    [self becomeFirstResponder];
+    UIMenuController *menu = [UIMenuController sharedMenuController];
+    [menu setTargetRect:box inView:markup];
+    [menu setMenuVisible:YES animated:YES];
+}
+
+- (void)clearSelection {
+    NSUInteger page = self.selectionPage;
+    self.selectionPage = NSNotFound;
+    self.selection = NSMakeRange(0, 0);
+    self.menuHighlight = nil;
+    [[UIMenuController sharedMenuController] setMenuVisible:NO animated:YES];
+    if (page != NSNotFound)
+        [self refreshMarkupOfPage:page];
+    [self setBrowsingEnabled:YES];
+}
+
+- (BOOL)canBecomeFirstResponder {
+    return YES;
+}
+
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+    BOOL selected = self.selectionPage != NSNotFound && self.selection.length > 0;
+    if (action == @selector(copy:) || action == @selector(highlightSelection:) ||
+        action == @selector(defineSelection:))
+        return selected;
+    if (action == @selector(removeHighlight:) || action == @selector(chooseColour:))
+        return self.menuHighlight != nil;
+    if (action == @selector(editNote:))
+        return selected || self.menuHighlight != nil;
+    return NO;
+}
+
+- (void)copy:(id)sender {
+    [UIPasteboard generalPasteboard].string = self.selectedText;
+    [self clearSelection];
+}
+
+- (void)defineSelection:(id)sender {
+    NSString *term = self.selectedText;
+    RDPDFMarkupView *markup = [self markupOfPage:self.selectionPage];
+    CGRect box = [markup rectForRange:[self trimmedSelection]];
+    UIReferenceLibraryViewController *dictionary =
+        [[UIReferenceLibraryViewController alloc] initWithTerm:term];
+    dictionary.modalPresentationStyle = UIModalPresentationPopover;
+    dictionary.popoverPresentationController.sourceView = markup;
+    dictionary.popoverPresentationController.sourceRect = box;
+    [self clearSelection];
+    [self presentViewController:dictionary animated:YES completion:nil];
+}
+
+/// Saves the selection as a highlight and returns it.
+- (RDHighlight *)addHighlightFromSelectionInColor:(NSUInteger)color {
+    NSRange range = [self trimmedSelection];
+    if (!range.length)
+        return nil;
+    return [self.store addHighlightInSpine:self.selectionPage
+                                     start:range.location
+                                       end:NSMaxRange(range)
+                                     quote:self.selectedText
+                                colorIndex:color];
+}
+
+- (void)highlightSelection:(id)sender {
+    [self addHighlightFromSelectionInColor:0];
+    [self highlightsChanged];
+}
+
+- (void)editNote:(id)sender {
+    RDHighlight *highlight = self.menuHighlight;
+    if (!highlight) { // writing a note on a selection highlights it first
+        highlight = [self addHighlightFromSelectionInColor:0];
+        [self highlightsChanged];
+    }
+    [self clearSelection];
+    if (highlight)
+        [self openNoteForHighlight:highlight];
+}
+
+- (void)openNoteForHighlight:(RDHighlight *)highlight {
+    NSString *identifier = highlight.identifier;
+    __weak typeof(self) weakSelf = self;
+    [self editNoteTitled:highlight.quote
+                    text:highlight.note ?: @""
+                  onSave:^(NSString *text) {
+                      [weakSelf.store setNote:text forHighlightWithIdentifier:identifier];
+                      [weakSelf highlightsChanged];
+                  }];
+}
+
+- (void)chooseColour:(id)sender {
+    RDHighlight *highlight = self.menuHighlight;
+    RDPDFMarkupView *markup = [self markupOfPage:highlight.spineIndex];
+    CGRect box =
+        [markup rectForRange:NSMakeRange(highlight.start, highlight.end - highlight.start)];
+    [self clearSelection];
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:nil
+                                            message:nil
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    NSArray *names = @[ @"Yellow", @"Green", @"Blue", @"Pink", @"Orange" ];
+    for (NSUInteger i = 0; i < names.count; i++) {
+        NSString *title =
+            i == highlight.colorIndex ? [names[i] stringByAppendingString:@" ✓"] : names[i];
+        [sheet addAction:[UIAlertAction
+                             actionWithTitle:title
+                                       style:UIAlertActionStyleDefault
+                                     handler:^(UIAlertAction *action) {
+                                         [weakSelf.store setColorIndex:i
+                                             forHighlightWithIdentifier:highlight.identifier];
+                                         [weakSelf highlightsChanged];
+                                     }]];
+    }
+    sheet.popoverPresentationController.sourceView = markup;
+    sheet.popoverPresentationController.sourceRect = CGRectIsNull(box) ? CGRectZero : box;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)removeHighlight:(id)sender {
+    [self.store removeHighlightWithIdentifier:self.menuHighlight.identifier];
+    [self highlightsChanged];
+}
+
+- (void)highlightsChanged {
+    NSError *error = nil;
+    if (![self.store save:&error])
+        NSLog(@"RD could not save annotations: %@", error);
+    NSMutableSet *pages = [NSMutableSet setWithArray:self.pageViews.allKeys];
+    for (NSNumber *page in self.pageControllers.keyEnumerator)
+        [pages addObject:page];
+    for (NSNumber *page in pages)
+        [self refreshMarkupOfPage:page.unsignedIntegerValue];
+    [self clearSelection];
+}
+
+/// A tap on a highlight or a note icon (not on blank page): the highlight's menu, or its note.
+/// NO if the tap was on neither, or if it only put away a selection or menu.
+- (BOOL)handleTapOnPage:(UITapGestureRecognizer *)tap {
+    if (self.selectionPage != NSNotFound || self.menuHighlight) {
+        [self clearSelection];
+        return YES;
+    }
+    NSUInteger page;
+    UIView *view;
+    if (self.pager) {
+        RDPDFPageController *controller = self.pager.viewControllers.firstObject;
+        page = controller.page;
+        view = controller.paper;
+    } else {
+        CGPoint point = [tap locationInView:self.contentView];
+        page = [self.layout pageAtY:point.y];
+        view = self.pageViews[@(page)];
+    }
+    RDPDFMarkupView *markup = (RDPDFMarkupView *)[view viewWithTag:kMarkupTag];
+    if (!markup)
+        return NO;
+    CGPoint point = [tap locationInView:markup];
+    RDHighlight *note = [markup noteIconAtPoint:point];
+    if (note) {
+        [self openNoteForHighlight:note];
+        return YES;
+    }
+    RDHighlight *highlight = [markup highlightAtPoint:point];
+    if (!highlight)
+        return NO;
+    self.menuHighlight = highlight;
+    [self showMenuOnPage:page range:NSMakeRange(highlight.start, highlight.end - highlight.start)];
+    return YES;
+}
+
+- (void)columnTap:(UITapGestureRecognizer *)tap {
+    if (![self handleTapOnPage:tap])
+        [self toggleBar];
+}
+
 // ---- curl and slide ----
 
 - (RDReaderSettings *)savedSettings {
@@ -1023,9 +1383,10 @@ static const NSInteger kPinTag = 452;
     UIImage *picture = [self.pictures objectForKey:@(page)];
     if (CGSizeEqualToSize(picture.size, controller.paper.bounds.size))
         controller.paper.image = picture;
+    [self.pageControllers setObject:controller forKey:@(page)];
+    [self attachMarkupToView:controller.paper page:page];
     [self updateRibbonOnPageView:controller.paper page:page];
     [self updatePinsOnPageView:controller.paper page:page];
-    [self.pageControllers setObject:controller forKey:@(page)];
     [self drawPagedPage:page size:controller.paper.bounds.size];
     return controller;
 }
@@ -1193,6 +1554,8 @@ static const NSInteger kPinTag = 452;
 }
 
 - (void)pagedTap:(UITapGestureRecognizer *)tap {
+    if ([self handleTapOnPage:tap])
+        return;
     CGFloat x = [tap locationInView:self.view].x, width = self.view.bounds.size.width;
     NSUInteger page = self.currentPage;
     BOOL back = x<width * kTurnZone, forward = x> width * (1 - kTurnZone);
