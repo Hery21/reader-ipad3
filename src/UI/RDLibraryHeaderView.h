@@ -21,6 +21,9 @@
 @property (nonatomic) BOOL listMode;
 /// A sort or filter other than the default is on: shows a dot on the filter button.
 @property (nonatomic) BOOL customised;
+/// Up to four short lines of facts about the book on the card, and a quote from its last highlight
+/// (nil for none): shown between the title and the ring when there is room.
+- (void)setFeaturedLines:(NSArray<NSString *> *)lines quote:(NSString *)quote;
 /// The book on the card, or nil to hide the card.
 @property (nonatomic, strong) RDBook *featuredBook;
 

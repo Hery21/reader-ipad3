@@ -39,6 +39,8 @@
     self.fill.path = circle.CGPath;
     self.fill.strokeEnd = MAX(0, MIN(1, self.progress));
     self.label.frame = self.bounds;
+    self.label.font = [UIFont fontWithName:@"Georgia-Bold"
+                                      size:MAX(16, floor(self.bounds.size.width * 0.24))];
 }
 
 - (void)setProgress:(double)progress {

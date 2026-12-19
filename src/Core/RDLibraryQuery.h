@@ -51,6 +51,20 @@ typedef NS_ENUM(NSInteger, RDLibraryFilter) {
 /// "Page 204 of 311" for the 0-based `page`; nil if there are no pages.
 + (nullable NSString *)placeForPage:(NSUInteger)page of:(NSUInteger)count;
 
+/// "7 chapters left", "1 page left", "Last chapter" from a place label ("Chapter 7 of 14", "Page
+/// 204 of 311"); nil if the label is nil or is not one of those.
++ (nullable NSString *)remainingForPlace:(nullable NSString *)place;
+
+/// Lines about what the reader has marked: "12 highlights · 3 notes", "2 bookmarks"; nothing for a
+/// count of zero (so possibly no lines).
++ (NSArray<NSString *> *)markLinesWithHighlights:(NSUInteger)highlights
+                                           notes:(NSUInteger)notes
+                                       bookmarks:(NSUInteger)bookmarks;
+
+/// `text` on one line (white space collapsed, trimmed), cut at a word to at most `maxLength`
+/// characters and ended with "…" if it was cut. Empty for nil.
++ (NSString *)excerptOfText:(nullable NSString *)text maxLength:(NSUInteger)maxLength;
+
 @end
 
 NS_ASSUME_NONNULL_END

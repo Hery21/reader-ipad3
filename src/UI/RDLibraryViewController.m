@@ -1,4 +1,5 @@
 #import "RDLibraryViewController.h"
+#import "RDAnnotationStore.h"
 #import "RDBookCell.h"
 #import "RDBookRowCell.h"
 #import "RDCoverLoader.h"
@@ -303,10 +304,11 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     self.featured = searching ? nil : [RDLibraryQuery continueReadingBook:self.library.books];
     self.header.featuredBook = self.featured;
     if (self.featured) {
+        [self fillCardFacts:self.featured];
         RDBook *book = self.featured;
         __weak typeof(self) weakSelf = self;
         [self.covers coverForBook:book
-                             size:CGSizeMake(130, 195)
+                             size:CGSizeMake(100, 150)
                            corner:10
                              done:^(UIImage *cover) {
                                  if (weakSelf.featured == book)
@@ -321,6 +323,48 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     [self.collectionView reloadData];
     [self layoutHeader];
     [self updateEmptyState];
+}
+
+/// What the card says about the book: when it was read and started, what is left, what has been
+/// marked, and the last highlight.
+- (void)fillCardFacts:(RDBook *)book {
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    NSInteger zone = [[NSTimeZone localTimeZone] secondsFromGMTForDate:[NSDate date]];
+    NSMutableArray *lines = [NSMutableArray array];
+    [lines
+        addObject:[@"Last read " stringByAppendingString:[[RDLibraryQuery relativeDate:book.lastRead
+                                                                                   now:now
+                                                                        secondsFromGMT:zone]
+                                                             lowercaseString]]];
+    NSString *left = [RDLibraryQuery remainingForPlace:book.place];
+    if (left)
+        [lines addObject:left];
+    NSString *quote = nil;
+    RDAnnotationStore *store =
+        [RDAnnotationStore storeAtPath:[self.library annotationsPathForBook:book] error:NULL];
+    if (store) {
+        NSUInteger notes = store.pins.count;
+        RDHighlight *last = nil;
+        for (RDHighlight *highlight in store.highlights) {
+            if (highlight.note.length)
+                notes++;
+            if (!last || highlight.created >= last.created)
+                last = highlight;
+        }
+        [lines addObjectsFromArray:[RDLibraryQuery markLinesWithHighlights:store.highlights.count
+                                                                     notes:notes
+                                                                 bookmarks:store.bookmarks.count]];
+        NSString *excerpt = [RDLibraryQuery excerptOfText:last.quote maxLength:120];
+        if (excerpt.length)
+            quote = [NSString stringWithFormat:@"\u201c%@\u201d", excerpt];
+    }
+    [lines addObject:[@"Started " stringByAppendingString:[[RDLibraryQuery relativeDate:book.added
+                                                                                    now:now
+                                                                         secondsFromGMT:zone]
+                                                              lowercaseString]]];
+    if (lines.count > 4)
+        [lines removeObjectsInRange:NSMakeRange(4, lines.count - 4)];
+    [self.header setFeaturedLines:lines quote:quote];
 }
 
 - (void)updateEmptyState {

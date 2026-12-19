@@ -300,3 +300,52 @@ RDTest(aPDFPlaceIsThePageNumber) {
                                                                    of:3]); // never past the end
     RDAssertTrue([RDLibraryQuery placeForPage:0 of:0] == nil);
 }
+
+// ---- the card's extras ----
+
+RDTest(whatIsLeftComesFromThePlaceLabel) {
+    RDAssertEqualObjects(@"7 chapters left", [RDLibraryQuery remainingForPlace:@"Chapter 7 of 14"]);
+    RDAssertEqualObjects(@"1 chapter left", [RDLibraryQuery remainingForPlace:@"Chapter 13 of 14"]);
+    RDAssertEqualObjects(@"Last chapter", [RDLibraryQuery remainingForPlace:@"Chapter 14 of 14"]);
+    RDAssertEqualObjects(@"Last chapter", [RDLibraryQuery remainingForPlace:@"Chapter 20 of 14"]);
+    RDAssertEqualObjects(@"107 pages left", [RDLibraryQuery remainingForPlace:@"Page 204 of 311"]);
+    RDAssertEqualObjects(@"1 page left", [RDLibraryQuery remainingForPlace:@"Page 310 of 311"]);
+    RDAssertEqualObjects(@"Last page", [RDLibraryQuery remainingForPlace:@"Page 311 of 311"]);
+    RDAssertTrue([RDLibraryQuery remainingForPlace:nil] == nil);
+    RDAssertTrue([RDLibraryQuery remainingForPlace:@""] == nil);
+    RDAssertTrue([RDLibraryQuery remainingForPlace:@"Somewhere"] == nil);
+    RDAssertTrue([RDLibraryQuery remainingForPlace:@"Chapter x of y"] == nil);
+    RDAssertTrue([RDLibraryQuery remainingForPlace:@"Chapter 7 of 14 and more"] == nil);
+    RDAssertTrue([RDLibraryQuery remainingForPlace:@"Section 7 of 14"] == nil);
+}
+
+RDTest(markLinesCountHighlightsNotesAndBookmarks) {
+    RDAssertEqualObjects(@"12 highlights · 3 notes|2 bookmarks",
+                         [[RDLibraryQuery markLinesWithHighlights:12 notes:3 bookmarks:2]
+                             componentsJoinedByString:@"|"]);
+    RDAssertEqualObjects(@"1 highlight · 1 note|1 bookmark",
+                         [[RDLibraryQuery markLinesWithHighlights:1 notes:1 bookmarks:1]
+                             componentsJoinedByString:@"|"]);
+    RDAssertEqualObjects(@"5 highlights", [[RDLibraryQuery markLinesWithHighlights:5
+                                                                             notes:0
+                                                                         bookmarks:0]
+                                              componentsJoinedByString:@"|"]);
+    RDAssertEqualObjects(@"2 notes", [[RDLibraryQuery markLinesWithHighlights:0 notes:2 bookmarks:0]
+                                         componentsJoinedByString:@"|"]);
+    RDAssertEqualObjects(
+        @"1 bookmark", [[RDLibraryQuery markLinesWithHighlights:0 notes:0
+                                                      bookmarks:1] componentsJoinedByString:@"|"]);
+    RDAssertEqualInt(0, [RDLibraryQuery markLinesWithHighlights:0 notes:0 bookmarks:0].count);
+}
+
+RDTest(anExcerptIsOneTidyLineCutAtAWord) {
+    RDAssertEqualObjects(@"a b c", [RDLibraryQuery excerptOfText:@"  a   b\nc " maxLength:100]);
+    RDAssertEqualObjects(@"the quick…", [RDLibraryQuery excerptOfText:@"the quick brown fox jumps"
+                                                            maxLength:12]);
+    RDAssertEqualObjects(@"abcde…", [RDLibraryQuery excerptOfText:@"abcdefghijklmnop" maxLength:5]);
+    RDAssertEqualObjects(@"exactly ten", [RDLibraryQuery excerptOfText:@"exactly ten"
+                                                             maxLength:11]);
+    RDAssertEqualObjects(@"", [RDLibraryQuery excerptOfText:@"   " maxLength:10]);
+    RDAssertEqualObjects(@"", [RDLibraryQuery excerptOfText:nil maxLength:10]);
+    RDAssertEqualObjects(@"", [RDLibraryQuery excerptOfText:@"anything" maxLength:0]);
+}

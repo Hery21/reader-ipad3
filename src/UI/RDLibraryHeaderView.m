@@ -3,13 +3,16 @@
 #import "RDProgressRingView.h"
 #import "RDSquashButton.h"
 
-static const CGFloat kMargin = 40, kButton = 44, kCardHeight = 220;
+static const CGFloat kMargin = 40, kButton = 44, kCardHeight = 170;
 
 @interface RDLibraryHeaderView ()
 @property (nonatomic, strong) RDLibraryTheme *theme;
 @property (nonatomic, strong) UILabel *greetingLabel;
 @property (nonatomic, strong) UIView *filterDot;
 @property (nonatomic, strong) UILabel *titleLabel, *authorLabel, *placeLabel;
+@property (nonatomic, strong) NSArray<UILabel *> *statLabels;
+@property (nonatomic, strong) UILabel *quoteLabel;
+@property (nonatomic, strong) UIView *quoteBar;
 @property (nonatomic, strong) RDProgressRingView *ring;
 @property (nonatomic, strong) UILabel *headingLabel, *countLabel;
 @end
@@ -68,10 +71,23 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         _featuredCoverView = [[UIImageView alloc] init];
         _featuredCoverView.userInteractionEnabled = NO;
         [_featuredCard addSubview:_featuredCoverView];
-        _titleLabel = Label(_featuredCard, [UIFont fontWithName:@"Georgia-Bold" size:28]);
+        _titleLabel = Label(_featuredCard, [UIFont fontWithName:@"Georgia-Bold" size:24]);
         _titleLabel.numberOfLines = 2;
-        _authorLabel = Label(_featuredCard, [UIFont systemFontOfSize:16]);
-        _placeLabel = Label(_featuredCard, [UIFont systemFontOfSize:15]);
+        _authorLabel = Label(_featuredCard, [UIFont systemFontOfSize:15]);
+        _placeLabel = Label(_featuredCard, [UIFont systemFontOfSize:14]);
+        NSMutableArray *stats = [NSMutableArray array];
+        for (int i = 0; i < 4; i++) {
+            UILabel *line = Label(_featuredCard, [UIFont systemFontOfSize:14]);
+            line.adjustsFontSizeToFitWidth = YES;
+            line.minimumScaleFactor = 0.8;
+            [stats addObject:line];
+        }
+        _statLabels = stats;
+        _quoteBar = [[UIView alloc] init];
+        _quoteBar.layer.cornerRadius = 1.5;
+        [_featuredCard addSubview:_quoteBar];
+        _quoteLabel = Label(_featuredCard, [UIFont fontWithName:@"Georgia-Italic" size:14]);
+        _quoteLabel.numberOfLines = 3;
         _continueButton = [[RDSquashButton alloc] initWithFrame:CGRectZero];
         ((RDSquashButton *)_continueButton).squash = 0.06;
         _continueButton.titleLabel.font = [UIFont boldSystemFontOfSize:16];
@@ -108,6 +124,13 @@ static UILabel *Label(UIView *parent, UIFont *font) {
 - (void)setCustomised:(BOOL)customised {
     _customised = customised;
     self.filterDot.hidden = !customised;
+}
+
+- (void)setFeaturedLines:(NSArray<NSString *> *)lines quote:(NSString *)quote {
+    for (NSUInteger i = 0; i < self.statLabels.count; i++)
+        self.statLabels[i].text = i < lines.count ? lines[i] : nil;
+    self.quoteLabel.text = quote;
+    [self setNeedsLayout];
 }
 
 - (void)setFeaturedBook:(RDBook *)book {
@@ -149,6 +172,11 @@ static UILabel *Label(UIView *parent, UIFont *font) {
     self.titleLabel.textColor = theme.text;
     self.authorLabel.textColor = theme.secondary;
     self.placeLabel.textColor = theme.secondary;
+    for (UILabel *line in self.statLabels)
+        line.textColor = theme.secondary;
+    self.statLabels.firstObject.textColor = theme.text;
+    self.quoteLabel.textColor = theme.secondary;
+    self.quoteBar.backgroundColor = theme.accent;
     self.featuredCoverView.layer.borderColor = theme.border.CGColor;
     self.continueButton.backgroundColor = theme.accent;
     [self.continueButton setTitleColor:theme.onAccent forState:UIControlStateNormal];
@@ -219,15 +247,30 @@ static UILabel *Label(UIView *parent, UIFont *font) {
     if (self.featuredBook) {
         CGFloat cardWidth = width - 2 * kMargin;
         self.featuredCard.frame = CGRectMake(kMargin, y, cardWidth, kCardHeight);
-        self.featuredCoverView.frame = CGRectMake(16, 12, 130, 195);
-        CGFloat ringX = cardWidth - 16 - 116, textX = 170, textWidth = ringX - 16 - textX;
-        self.ring.frame = CGRectMake(ringX, (kCardHeight - 116) / 2, 116, 116);
-        CGFloat titleHeight = [self.titleLabel sizeThatFits:CGSizeMake(textWidth, 80)].height;
-        self.titleLabel.frame = CGRectMake(textX, 18, textWidth, MIN(titleHeight, 70));
-        CGFloat next = CGRectGetMaxY(self.titleLabel.frame) + 4;
-        self.authorLabel.frame = CGRectMake(textX, next, textWidth, 22);
-        self.placeLabel.frame = CGRectMake(textX, next + 24, textWidth, 20);
-        self.continueButton.frame = CGRectMake(textX, kCardHeight - 12 - kButton, 190, kButton);
+        self.featuredCoverView.frame = CGRectMake(10, 10, 100, 150);
+        CGFloat ring = 96, ringX = cardWidth - 16 - ring, textX = 134, textWidth = 250;
+        self.ring.frame = CGRectMake(ringX, (kCardHeight - ring) / 2, ring, ring);
+        CGFloat titleHeight = [self.titleLabel sizeThatFits:CGSizeMake(textWidth, 70)].height;
+        self.titleLabel.frame = CGRectMake(textX, 14, textWidth, MIN(titleHeight, 58));
+        CGFloat next = CGRectGetMaxY(self.titleLabel.frame) + 2;
+        self.authorLabel.frame = CGRectMake(textX, next, textWidth, 20);
+        self.placeLabel.frame = CGRectMake(textX, next + 20, textWidth, 18);
+        self.continueButton.frame = CGRectMake(textX, kCardHeight - 10 - kButton, 170, kButton);
+        // The facts sit between the title and the ring, if there is room for them.
+        CGFloat statsX = textX + textWidth + 24, statsWidth = ringX - 20 - statsX;
+        BOOL room = statsWidth >= 130;
+        CGFloat lineY = 16;
+        for (UILabel *line in self.statLabels) {
+            line.hidden = !room || !line.text.length;
+            line.frame = CGRectMake(statsX, lineY, statsWidth, 20);
+            lineY += line.hidden ? 0 : 22;
+        }
+        BOOL quote = statsWidth >= 220 && self.quoteLabel.text.length;
+        self.quoteLabel.hidden = self.quoteBar.hidden = !quote;
+        CGFloat quoteTop = MAX(lineY + 6, 104);
+        self.quoteBar.frame = CGRectMake(statsX, quoteTop, 3, kCardHeight - 12 - quoteTop);
+        self.quoteLabel.frame =
+            CGRectMake(statsX + 12, quoteTop, statsWidth - 12, kCardHeight - 12 - quoteTop);
         y += kCardHeight + 24;
     }
     CGSize heading = [self.headingLabel sizeThatFits:CGSizeMake(width, 40)];

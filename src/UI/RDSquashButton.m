@@ -12,7 +12,7 @@ static const CFTimeInterval kLeastPress = 0.14;
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame]))
-        _squash = 0.15;
+        _squash = 0.1;
     return self;
 }
 
@@ -29,13 +29,14 @@ static const CFTimeInterval kLeastPress = 0.14;
                               delay:0
                             options:options | UIViewAnimationOptionCurveEaseOut
                          animations:^{
+                             // The whole button shrinks, as if pushed in.
                              self.transform =
-                                 CGAffineTransformMakeScale(1 + self.squash, 1 - self.squash * 1.3);
+                                 CGAffineTransformMakeScale(1 - self.squash, 1 - self.squash);
                          }
                          completion:nil];
         return;
     }
-    // Let go: springs through a stretch (taller, narrower) and settles.
+    // Let go: springs out past its size and settles.
     CFTimeInterval wait = MAX(0, kLeastPress - (CACurrentMediaTime() - self.pressedAt));
     [UIView animateWithDuration:0.5
                           delay:wait

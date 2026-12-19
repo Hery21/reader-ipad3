@@ -68,7 +68,8 @@ view does everything (no nested scrolling).
   crescent moon in the light one (the icon shows where a tap goes). Remembered. Changing theme
   squashes the button and springs it back while a circular wipe grows from it (the
   old page is a picture with a circular hole growing from the button, edged by a thin accent ring).
-  Every library button squashes when pressed and springs back (`RDSquashButton`). The reader keeps
+  Every library button shrinks to 90% when pressed, as if pushed in, and springs back past its size
+  (`RDSquashButton`). The reader keeps
   its own themes; this is the library's only.
 - **Search focus:** typing in the search never scrolls the page (UIKit would slide it to put the
   field above the keyboard); the page only gains room at the bottom for the keyboard.
@@ -78,13 +79,16 @@ view does everything (no nested scrolling).
 Shown only when a book is **in progress**: 0 < progress < 0.95. It is the one read most recently.
 Otherwise it is hidden and the books move up.
 
-- Left: cover, 130 × 195 pt, 10 pt corners.
-- Middle: title (serif 28), author ("by …", 16), place ("Chapter 7 of 14", 15, secondary), then the
+- Left: cover, 100 × 150 pt, 10 pt corners.
+- Next: title (serif bold 24, up to two lines), "by author", the place ("Chapter 7 of 14"), then the
   **Continue reading** pill (44 pt high, accent fill, dark text 16 semibold).
-- Right: progress ring, 116 pt, 5 pt stroke, accent over the muted track, percentage (serif 28)
-  in the middle.
+- Middle (when the card is wide enough, else hidden): up to four short facts: "Last read 3 days
+  ago", what is left ("7 chapters left" / "107 pages left", from the place label), what is marked
+  ("12 highlights · 3 notes", "2 bookmarks"), "Started 2 weeks ago"; and, if there is room for it
+  (landscape), the last highlight as an italic quote with an accent bar.
+- Right: progress ring, 96 pt, 5 pt stroke, accent over the muted track, percentage in the middle.
 - Tap the pill or anywhere on the card: open the book at its saved place.
-- Card height ≈ 220 pt; the books must stay the larger part of the screen.
+- Card height 170 pt (it was 220 with big empty gaps); the books stay the larger part of the screen.
 
 ## 5. Books
 

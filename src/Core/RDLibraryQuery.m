@@ -193,4 +193,63 @@ static NSComparisonResult ByProgress(RDBook *a, RDBook *b, void *context) {
                                       (unsigned long)count];
 }
 
++ (NSString *)remainingForPlace:(NSString *)place {
+    if (!place.length)
+        return nil;
+    NSScanner *scanner = [NSScanner scannerWithString:place];
+    NSString *unit = nil;
+    if ([scanner scanString:@"Chapter " intoString:NULL])
+        unit = @"chapter";
+    else if ([scanner scanString:@"Page " intoString:NULL])
+        unit = @"page";
+    NSInteger at = 0, of = 0;
+    if (!unit || ![scanner scanInteger:&at] || ![scanner scanString:@"of" intoString:NULL] ||
+        ![scanner scanInteger:&of] || !scanner.isAtEnd)
+        return nil;
+    if (at >= of)
+        return [NSString stringWithFormat:@"Last %@", unit];
+    return [NSString
+        stringWithFormat:@"%ld %@%@ left", (long)(of - at), unit, of - at == 1 ? @"" : @"s"];
+}
+
+static NSString *Counted(NSUInteger count, NSString *noun) {
+    return [NSString
+        stringWithFormat:@"%lu %@%@", (unsigned long)count, noun, count == 1 ? @"" : @"s"];
+}
+
++ (NSArray *)markLinesWithHighlights:(NSUInteger)highlights
+                               notes:(NSUInteger)notes
+                           bookmarks:(NSUInteger)bookmarks {
+    NSMutableArray *lines = [NSMutableArray array];
+    NSMutableArray *parts = [NSMutableArray array];
+    if (highlights)
+        [parts addObject:Counted(highlights, @"highlight")];
+    if (notes)
+        [parts addObject:Counted(notes, @"note")];
+    if (parts.count)
+        [lines addObject:[parts componentsJoinedByString:@" \u00b7 "]];
+    if (bookmarks)
+        [lines addObject:Counted(bookmarks, @"bookmark")];
+    return lines;
+}
+
++ (NSString *)excerptOfText:(NSString *)text maxLength:(NSUInteger)maxLength {
+    NSMutableArray *words = [NSMutableArray array];
+    for (NSString *word in
+         [text componentsSeparatedByCharactersInSet:[NSCharacterSet
+                                                        whitespaceAndNewlineCharacterSet]])
+        if (word.length)
+            [words addObject:word];
+    NSString *line = [words componentsJoinedByString:@" "];
+    if (maxLength == 0)
+        return @"";
+    if (line.length <= maxLength)
+        return line;
+    NSString *cut = [line substringToIndex:maxLength];
+    NSRange space = [cut rangeOfString:@" " options:NSBackwardsSearch];
+    if (space.location != NSNotFound && space.location > maxLength / 3)
+        cut = [cut substringToIndex:space.location];
+    return [cut stringByAppendingString:@"\u2026"];
+}
+
 @end
