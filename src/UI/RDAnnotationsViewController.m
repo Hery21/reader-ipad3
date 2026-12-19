@@ -1,4 +1,6 @@
 #import "RDAnnotationsViewController.h"
+#import "RDLibraryIcons.h"
+#import "RDLibraryTheme.h"
 #import "RDTextPageView.h"
 
 @interface RDAnnotationsViewController ()
@@ -6,6 +8,7 @@
 @property (nonatomic, copy) NSArray<RDEPUBTOCEntry *> *contents;
 @property (nonatomic, copy) void (^onSelect)(RDLocation *);
 @property (nonatomic, copy) void (^onDelete)(id);
+@property (nonatomic, strong) RDReaderTheme *theme;
 @end
 
 @implementation RDAnnotationsViewController
@@ -24,14 +27,31 @@
     return self;
 }
 
+- (void)useTheme:(RDReaderTheme *)theme {
+    self.theme = theme;
+}
+
+- (UIColor *)ink {
+    return self.theme ? [RDLibraryTheme colorFromHex:self.theme.inkRGB] : [UIColor blackColor];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.navigationItem.rightBarButtonItem =
-        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
-                                                      target:self
-                                                      action:@selector(done)];
+    UIBarButtonItem *done = [[UIBarButtonItem alloc] initWithTitle:@"Done"
+                                                             style:UIBarButtonItemStyleDone
+                                                            target:self
+                                                            action:@selector(done)];
+    [done setTitleTextAttributes:@{NSFontAttributeName : [UIFont boldSystemFontOfSize:17]}
+                        forState:UIControlStateNormal];
+    self.navigationItem.rightBarButtonItem = done;
+    self.title = @"Notes";
+    if (self.theme) {
+        self.tableView.backgroundColor = [RDLibraryTheme colorFromHex:self.theme.paperRGB];
+        self.tableView.separatorColor = [[self ink] colorWithAlphaComponent:0.12];
+    }
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 64;
+    self.tableView.estimatedRowHeight = 72;
+    self.tableView.tableFooterView = [[UIView alloc] init];
 }
 
 - (void)done {
@@ -59,10 +79,11 @@
     return [RDLocation locationWithSpineIndex:highlight.spineIndex offset:highlight.start];
 }
 
+/// A round colour dot, as in the list of the reference design.
 static UIImage *Swatch(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(14, 14), NO, 0);
     [color setFill];
-    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 14, 14) cornerRadius:3] fill];
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 14, 14)] fill];
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return image;
@@ -76,9 +97,15 @@ static UIImage *Swatch(UIColor *color) {
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
                                                    reuseIdentifier:nil];
+    UIColor *ink = [self ink];
+    cell.backgroundColor =
+        self.theme ? [RDLibraryTheme colorFromHex:self.theme.paperRGB] : [UIColor whiteColor];
+    cell.textLabel.textColor = ink;
+    cell.detailTextLabel.textColor = [ink colorWithAlphaComponent:0.6];
+    cell.detailTextLabel.font = [UIFont systemFontOfSize:13];
     if (!self.annotations.count) {
         cell.textLabel.text = @"No highlights, notes or bookmarks yet.";
-        cell.textLabel.textColor = [UIColor grayColor];
+        cell.textLabel.textColor = [ink colorWithAlphaComponent:0.55];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         return cell;
     }
@@ -86,12 +113,12 @@ static UIImage *Swatch(UIColor *color) {
     NSString *chapter = [self titleOfChapter:[self locationOf:annotation].spineIndex];
     cell.textLabel.numberOfLines = 3;
     cell.detailTextLabel.numberOfLines = 3;
-    cell.detailTextLabel.textColor = [UIColor grayColor];
     if ([annotation isKindOfClass:[RDBookmark class]]) {
         RDBookmark *bookmark = annotation;
         cell.textLabel.text = bookmark.label.length ? bookmark.label : @"Bookmark";
         cell.detailTextLabel.text = chapter;
-        cell.imageView.image = Swatch([UIColor colorWithRed:0.85 green:0.25 blue:0.25 alpha:1]);
+        cell.imageView.image = [[RDLibraryIcons bookmarkFilled]
+            imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
     } else if ([annotation isKindOfClass:[RDPin class]]) {
         cell.textLabel.text = [(RDPin *)annotation text];
         cell.detailTextLabel.text = chapter;
@@ -99,7 +126,7 @@ static UIImage *Swatch(UIColor *color) {
     } else {
         RDHighlight *highlight = annotation;
         cell.textLabel.text = [NSString stringWithFormat:@"“%@”", highlight.quote];
-        cell.textLabel.font = [UIFont italicSystemFontOfSize:15];
+        cell.textLabel.font = [UIFont fontWithName:@"Georgia-Italic" size:16];
         cell.detailTextLabel.text =
             highlight.note.length ? [NSString stringWithFormat:@"%@ — %@", highlight.note, chapter]
                                   : chapter;

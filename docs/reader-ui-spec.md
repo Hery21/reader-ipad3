@@ -304,7 +304,13 @@ under the Aa button in the reading theme's colours, not dimming the page. Theme 
 buttons around "20 pt", line spacing and margins and page turn as pill segments, a brightness slider,
 and the fonts each in its own face with a tick. A PDF gets only theme, brightness and page turn. The
 Aa button on the bar fills while the card is open; a tap outside, or turning the iPad, closes it.
-Not yet from the plan: drag handles, the Contents/Notes restyle.
+### 7e. Built: the Contents and Notes sheets (Dec 20)
+`RDThemedSheet` dresses the form sheets in the reading theme (paper bar, serif title, the theme's
+accent for Done; 560 x 620). Contents: rows of 52 pt in Georgia, sub-entries in the system face, the
+chapter being read bold on an accent tint, a disclosure arrow on rows that go somewhere. Notes: round
+colour dots, quotes in Georgia italic, the note and place in small grey under it, a solid red ribbon
+for bookmarks, swipe to delete as before. The sheets still close themselves on Done or after a pick.
+Not yet from the plan: drag handles. (The PDF Pages screen still has the system bar.)
 
 ### 8.6c Built so far (Dec 20)
 - **Look (P1)**: MuPDF drawing, six themes on pages, sheet pages, Aa panel for PDFs.

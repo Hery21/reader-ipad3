@@ -17,6 +17,7 @@
 #import "RDReaderSettings.h"
 #import "RDSelectionMenu.h"
 #import "RDSettingsPanel.h"
+#import "RDSheet.h"
 #import "RDTextPageView.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -860,9 +861,8 @@ static const NSInteger kPinTag = 452;
                 [weakSelf refreshPage:page];
                 [weakSelf refreshMarkupOfPage:page];
             }];
-    UINavigationController *navigation =
-        [[UINavigationController alloc] initWithRootViewController:list];
-    navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    [list useTheme:self.settings.theme];
+    UINavigationController *navigation = RDThemedSheet(list, self.settings.theme);
     [self presentViewController:navigation animated:YES completion:nil];
 }
 
@@ -1368,9 +1368,8 @@ static const NSInteger kPinTag = 452;
                      [weakSelf scrollToPage:entry.spineIndex fraction:0];
                      [weakSelf saveNow];
                  }];
-    UINavigationController *navigation =
-        [[UINavigationController alloc] initWithRootViewController:contents];
-    navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    [contents useTheme:self.settings.theme];
+    UINavigationController *navigation = RDThemedSheet(contents, self.settings.theme);
     [self presentViewController:navigation animated:YES completion:nil];
 }
 
