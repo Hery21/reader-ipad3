@@ -137,3 +137,9 @@ RDTest(textLengthTreatsALoneAmpersandAsACharacter) {
         21, TextLength(
                 @"<body>AT&T is great; really</body>")); // the ; is too far away to end an entity
 }
+
+RDTest(chapterTextLengthCountsAWindowsLineEndingAsOneCharacter) {
+    // Parsers (and so the page) turn "\r\n" and a lone "\r" into "\n".
+    RDAssertEqualInt(3, [RDChapterHTML textLengthOfChapterData:Bytes(@"<body>a\r\nb</body>")]);
+    RDAssertEqualInt(3, [RDChapterHTML textLengthOfChapterData:Bytes(@"<body>a\rb</body>")]);
+}

@@ -142,8 +142,10 @@ static NSUInteger EndOfElement(NSString *text, NSUInteger from, NSString *name) 
             i = end.location == NSNotFound ? i + 1 : NSMaxRange(end);
             count++;
         } else {
+            // "\r\n" reaches the page as one "\n": count only the "\n".
+            if (!(c == '\r' && i + 1 < length && [text characterAtIndex:i + 1] == '\n'))
+                count++;
             i++;
-            count++;
         }
     }
     return count;
