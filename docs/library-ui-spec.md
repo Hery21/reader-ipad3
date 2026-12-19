@@ -66,8 +66,9 @@ view does everything (no nested scrolling).
   The button shows a small accent dot when anything but the defaults is chosen. Both remembered.
 - **Theme**, one 44 pt button toggling Light / Dark: a yellow sun in the dark theme, a grey-blue
   crescent moon in the light one (the icon shows where a tap goes). Remembered. Changing theme
-  squashes the button and springs it back while the old page is swept off to the left (a wipe: the
-  old page is a picture, clipped by a shrinking frame, with a thin accent edge). The reader keeps
+  squashes the button and springs it back while a circular wipe grows from it (the
+  old page is a picture with a circular hole growing from the button, edged by a thin accent ring).
+  Every library button squashes when pressed and springs back (`RDSquashButton`). The reader keeps
   its own themes; this is the library's only.
 - **Search focus:** typing in the search never scrolls the page (UIKit would slide it to put the
   field above the keyboard); the page only gains room at the bottom for the keyboard.

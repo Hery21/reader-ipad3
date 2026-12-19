@@ -25,6 +25,8 @@
 @property (nonatomic, strong) RDBook *featuredBook;
 
 - (void)applyTheme:(RDLibraryTheme *)theme;
+/// Animates the sun/moon button from its old picture to the one it now has.
+- (void)animateThemeIconFrom:(UIImage *)old;
 /// Lays everything out for a page `width` wide and returns the height it needs.
 - (CGFloat)layoutForWidth:(CGFloat)width;
 @end

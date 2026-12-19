@@ -1,5 +1,6 @@
 #import "RDLibraryMenuView.h"
 #import "RDLibraryIcons.h"
+#import "RDSquashButton.h"
 
 static const CGFloat kWidth = 290, kRow = 44, kHeading = 34, kPad = 8;
 
@@ -74,7 +75,8 @@ static const CGFloat kWidth = 290, kRow = 44, kHeading = 34, kPad = 8;
             continue;
         }
         BOOL selected = [item[1] boolValue];
-        UIButton *row = [UIButton buttonWithType:UIButtonTypeCustom];
+        RDSquashButton *row = [[RDSquashButton alloc] initWithFrame:CGRectZero];
+        row.squash = 0.025;
         row.frame = CGRectMake(kPad, top, kWidth - 2 * kPad, kRow);
         row.layer.cornerRadius = 10;
         row.tag = [item[2] integerValue];

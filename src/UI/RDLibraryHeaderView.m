@@ -1,6 +1,7 @@
 #import "RDLibraryHeaderView.h"
 #import "RDLibraryIcons.h"
 #import "RDProgressRingView.h"
+#import "RDSquashButton.h"
 
 static const CGFloat kMargin = 40, kButton = 44, kCardHeight = 220;
 
@@ -16,7 +17,7 @@ static const CGFloat kMargin = 40, kButton = 44, kCardHeight = 220;
 @implementation RDLibraryHeaderView
 
 static UIButton *IconButton(UIView *parent, UIImage *icon) {
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+    UIButton *button = [[RDSquashButton alloc] initWithFrame:CGRectZero];
     [button setImage:icon forState:UIControlStateNormal];
     button.layer.cornerRadius = 12;
     [parent addSubview:button];
@@ -71,7 +72,8 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         _titleLabel.numberOfLines = 2;
         _authorLabel = Label(_featuredCard, [UIFont systemFontOfSize:16]);
         _placeLabel = Label(_featuredCard, [UIFont systemFontOfSize:15]);
-        _continueButton = [UIButton buttonWithType:UIButtonTypeCustom];
+        _continueButton = [[RDSquashButton alloc] initWithFrame:CGRectZero];
+        ((RDSquashButton *)_continueButton).squash = 0.06;
         _continueButton.titleLabel.font = [UIFont boldSystemFontOfSize:16];
         [_continueButton setTitle:@"Continue reading" forState:UIControlStateNormal];
         _continueButton.layer.cornerRadius = kButton / 2;
@@ -153,6 +155,41 @@ static UILabel *Label(UIView *parent, UIFont *font) {
     self.ring.trackColor = theme.border;
     self.ring.fillColor = theme.accent;
     self.ring.textColor = theme.text;
+}
+
+/// The sun and moon swap places: the old icon turns away and shrinks, the new one turns in from the
+/// other side with a spring. Call after the theme (and so the button's image) has changed.
+- (void)animateThemeIconFrom:(UIImage *)old {
+    UIButton *button = self.themeButton;
+    [button layoutIfNeeded];
+    UIImageView *now = button.imageView;
+    UIImageView *ghost = [[UIImageView alloc] initWithImage:old];
+    ghost.frame = now.frame;
+    [button addSubview:ghost];
+    now.alpha = 0;
+    now.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.3, 0.3),
+                                            CGAffineTransformMakeRotation(-M_PI_2));
+    [UIView animateWithDuration:0.3
+        delay:0
+        options:UIViewAnimationOptionCurveEaseIn
+        animations:^{
+            ghost.alpha = 0;
+            ghost.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.3, 0.3),
+                                                      CGAffineTransformMakeRotation(M_PI_2));
+        }
+        completion:^(BOOL finished) {
+            [ghost removeFromSuperview];
+        }];
+    [UIView animateWithDuration:0.55
+                          delay:0.15
+         usingSpringWithDamping:0.55
+          initialSpringVelocity:0
+                        options:0
+                     animations:^{
+                         now.alpha = 1;
+                         now.transform = CGAffineTransformIdentity;
+                     }
+                     completion:nil];
 }
 
 // ---- layout ----

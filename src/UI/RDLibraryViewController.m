@@ -9,6 +9,7 @@
 #import "RDLibraryTheme.h"
 #import "RDNativeReaderViewController.h"
 #import "RDPDFReaderViewController.h"
+#import "RDSquashButton.h"
 
 static NSString *const kSortKey = @"RDLibrarySort";
 static NSString *const kFilterKey = @"RDLibraryFilter";
@@ -115,7 +116,7 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     self.emptyLabel.textAlignment = NSTextAlignmentCenter;
     self.emptyLabel.font = [UIFont systemFontOfSize:17];
     [self.emptyView addSubview:self.emptyLabel];
-    self.clearButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.clearButton = [[RDSquashButton alloc] initWithFrame:CGRectZero];
     [self.clearButton setTitle:@"Clear search and filter" forState:UIControlStateNormal];
     self.clearButton.titleLabel.font = [UIFont boldSystemFontOfSize:16];
     self.clearButton.layer.cornerRadius = 22;
@@ -197,9 +198,9 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     [self.collectionView reloadData];
 }
 
-/// Switches theme with a wipe: the old page, kept as a picture, is swept off to the left while
-/// the new one shows underneath, and the sun/moon button squashes and springs back, spinning to
-/// its new icon.
+/// Switches theme with a wipe: the old page, kept as a picture, gets a hole that grows from the
+/// theme button until the new page shows everywhere, with a thin ring of the new accent colour at
+/// its edge; the sun and moon swap icons as it goes.
 - (void)toggleTheme {
     if (self.changingTheme)
         return;
@@ -207,68 +208,85 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     [self.menu dismiss];
     [self.header.searchField resignFirstResponder];
     UIWindow *window = self.view.window;
-    UIView *old = [window snapshotViewAfterScreenUpdates:NO];
+    UIButton *button = self.header.themeButton;
+    CGPoint centre = [window
+        convertPoint:CGPointMake(button.bounds.size.width / 2, button.bounds.size.height / 2)
+            fromView:button];
+    CGSize size = window.bounds.size;
+    // Far enough to cover the farthest corner.
+    CGFloat reach =
+        hypot(MAX(centre.x, size.width - centre.x), MAX(centre.y, size.height - centre.y));
+
     UIView *wipe = [[UIView alloc] initWithFrame:window.bounds];
-    wipe.clipsToBounds = YES;
-    [wipe addSubview:old];
+    [wipe addSubview:[window snapshotViewAfterScreenUpdates:NO]];
     [window addSubview:wipe]; // also blocks touches until it is gone
+
+    // The old page shows everywhere except inside the circle (an even-odd path with a hole).
+    CAShapeLayer *mask = [CAShapeLayer layer];
+    mask.frame = wipe.bounds;
+    mask.fillRule = kCAFillRuleEvenOdd;
+    mask.fillColor = [UIColor blackColor].CGColor;
+    wipe.layer.mask = mask;
+    CGRect everything = CGRectMake(0, 0, size.width, size.height);
+    UIBezierPath * (^path)(CGFloat) = ^UIBezierPath *(CGFloat radius) {
+        UIBezierPath *shape = [UIBezierPath bezierPathWithRect:everything];
+        [shape appendPath:[UIBezierPath bezierPathWithArcCenter:centre
+                                                         radius:radius
+                                                     startAngle:0
+                                                       endAngle:M_PI * 2
+                                                      clockwise:YES]];
+        return shape;
+    };
+    UIImage *oldIcon = [button imageForState:UIControlStateNormal];
 
     [RDLibraryTheme setDark:![RDLibraryTheme current].dark];
     [self applyTheme];
-    UIView *edge = [[UIView alloc]
-        initWithFrame:CGRectMake(window.bounds.size.width - 4, 0, 4, window.bounds.size.height)];
-    edge.backgroundColor = [RDLibraryTheme current].accent;
-    edge.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    [wipe addSubview:edge];
+    [self.header animateThemeIconFrom:oldIcon];
 
-    UIButton *button = self.header.themeButton;
-    button.imageView.transform = CGAffineTransformMakeRotation(-M_PI * 0.8);
-    [UIView animateKeyframesWithDuration:0.6
-                                   delay:0
-                                 options:0
-                              animations:^{
-                                  [UIView addKeyframeWithRelativeStartTime:0
-                                                          relativeDuration:0.18
-                                                                animations:^{
-                                                                    button.transform =
-                                                                        CGAffineTransformMakeScale(
-                                                                            1.3, 0.65); // squashed
-                                                                }];
-                                  [UIView
-                                      addKeyframeWithRelativeStartTime:0.18
-                                                      relativeDuration:0.32
-                                                            animations:^{
-                                                                button.transform =
-                                                                    CGAffineTransformMakeScale(
-                                                                        0.82, 1.28); // stretched
-                                                                button.imageView.transform =
-                                                                    CGAffineTransformIdentity;
-                                                            }];
-                                  [UIView addKeyframeWithRelativeStartTime:0.5
-                                                          relativeDuration:0.28
-                                                                animations:^{
-                                                                    button.transform =
-                                                                        CGAffineTransformMakeScale(
-                                                                            1.08, 0.94);
-                                                                }];
-                                  [UIView addKeyframeWithRelativeStartTime:0.78
-                                                          relativeDuration:0.22
-                                                                animations:^{
-                                                                    button.transform =
-                                                                        CGAffineTransformIdentity;
-                                                                }];
-                              }
-                              completion:nil];
-    [UIView animateWithDuration:0.55
-        delay:0.05
-        options:UIViewAnimationOptionCurveEaseInOut
-        animations:^{
-            wipe.frame = CGRectMake(0, 0, 0, window.bounds.size.height);
-        }
-        completion:^(BOOL finished) {
-            [wipe removeFromSuperview];
-            self.changingTheme = NO;
-        }];
+    CAShapeLayer *ring = [CAShapeLayer layer];
+    ring.fillColor = nil;
+    ring.strokeColor = [RDLibraryTheme current].accent.CGColor;
+    ring.lineWidth = 3;
+    [window.layer addSublayer:ring];
+
+    CFTimeInterval duration = 0.7;
+    CAMediaTimingFunction *ease =
+        [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{
+        [ring removeFromSuperlayer];
+        [wipe removeFromSuperview];
+        self.changingTheme = NO;
+    }];
+    mask.path = path(reach).CGPath;
+    CABasicAnimation *grow = [CABasicAnimation animationWithKeyPath:@"path"];
+    grow.fromValue = (__bridge id)path(22).CGPath;
+    grow.toValue = (__bridge id)path(reach).CGPath;
+    grow.duration = duration;
+    grow.timingFunction = ease;
+    [mask addAnimation:grow forKey:@"grow"];
+    UIBezierPath * (^circle)(CGFloat) = ^UIBezierPath *(CGFloat radius) {
+        return [UIBezierPath bezierPathWithArcCenter:centre
+                                              radius:radius
+                                          startAngle:0
+                                            endAngle:M_PI * 2
+                                           clockwise:YES];
+    };
+    ring.path = circle(reach).CGPath;
+    CABasicAnimation *ringGrow = [CABasicAnimation animationWithKeyPath:@"path"];
+    ringGrow.fromValue = (__bridge id)circle(22).CGPath;
+    ringGrow.toValue = (__bridge id)circle(reach).CGPath;
+    ringGrow.duration = duration;
+    ringGrow.timingFunction = ease;
+    [ring addAnimation:ringGrow forKey:@"grow"];
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @1;
+    fade.toValue = @0;
+    fade.beginTime = CACurrentMediaTime() + duration * 0.6;
+    fade.duration = duration * 0.4;
+    fade.fillMode = kCAFillModeBoth;
+    [ring addAnimation:fade forKey:@"fade"];
+    [CATransaction commit];
 }
 
 // ---- what is shown ----
