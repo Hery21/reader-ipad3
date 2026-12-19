@@ -5,7 +5,7 @@ include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = Reader
 Reader_FILES = $(wildcard src/UI/*.m src/Core/*.m)
-Reader_FRAMEWORKS = UIKit
+Reader_FRAMEWORKS = UIKit ImageIO
 Reader_LIBRARIES = z
 Reader_RESOURCE_DIRS = Resources
 Reader_CFLAGS = -fobjc-arc -Isrc/Core -isystem third_party/mupdf/include -Wall -Werror

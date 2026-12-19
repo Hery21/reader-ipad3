@@ -1,9 +1,11 @@
 #import "RDBookCell.h"
+#import "RDLibraryIcons.h"
 #import "RDLibraryQuery.h"
 
 static const CGFloat kBarHeight = 4, kLabelWidth = 62;
 
 @interface RDBookCell ()
+@property (nonatomic, strong) UIImageView *cornerMask;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *percentLabel;
 @property (nonatomic, strong) UILabel *pdfBadge;
@@ -24,6 +26,11 @@ static const CGFloat kBarHeight = 4, kLabelWidth = 62;
         _coverView.layer.borderWidth = 0.5; // no masking: the corners are in the picture
         _coverView.layer.cornerRadius = 8;
         [self.contentView addSubview:_coverView];
+        // Square pictures, rounded by an overlay in the colour behind them.
+        _cornerMask = [[UIImageView alloc] initWithImage:[RDLibraryIcons cornerMaskWithRadius:8]];
+        _cornerMask.autoresizingMask =
+            UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [_coverView addSubview:_cornerMask];
 
         _pdfBadge = [[UILabel alloc] init];
         _pdfBadge.text = @"PDF";
@@ -62,6 +69,7 @@ static const CGFloat kBarHeight = 4, kLabelWidth = 62;
 - (void)configureWithBook:(RDBook *)book theme:(RDLibraryTheme *)theme {
     self.bookIdentifier = book.identifier;
     self.coverView.layer.borderColor = theme.border.CGColor;
+    self.cornerMask.tintColor = theme.background;
     self.titleLabel.text = book.title;
     self.titleLabel.textColor = theme.text;
     self.barTrack.backgroundColor = theme.border;
@@ -83,6 +91,7 @@ static const CGFloat kBarHeight = 4, kLabelWidth = 62;
     [super layoutSubviews];
     CGFloat width = self.contentView.bounds.size.width, coverHeight = floor(width * 1.5);
     self.coverView.frame = CGRectMake(0, 0, width, coverHeight);
+    self.cornerMask.frame = self.coverView.bounds;
     self.pdfBadge.frame = CGRectMake(8, coverHeight - 26, 38, 18);
     self.titleLabel.frame = CGRectMake(0, coverHeight + 10, width, 18);
     CGFloat rowTop = coverHeight + 10 + 18 + 6;

@@ -1,9 +1,11 @@
 #import "RDBookRowCell.h"
+#import "RDLibraryIcons.h"
 #import "RDLibraryQuery.h"
 
 static const CGFloat kThumbWidth = 48, kThumbHeight = 72, kBarWidth = 200;
 
 @interface RDBookRowCell ()
+@property (nonatomic, strong) UIImageView *cornerMask;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *authorLabel;
 @property (nonatomic, strong) UILabel *percentLabel;
@@ -36,6 +38,8 @@ static UILabel *Label(UIView *parent, UIFont *font, NSTextAlignment alignment) {
         _coverView.layer.borderWidth = 0.5;
         _coverView.layer.cornerRadius = 4;
         [content addSubview:_coverView];
+        _cornerMask = [[UIImageView alloc] initWithImage:[RDLibraryIcons cornerMaskWithRadius:4]];
+        [_coverView addSubview:_cornerMask];
         _titleLabel = Label(content, [UIFont fontWithName:@"Georgia" size:18], NSTextAlignmentLeft);
         _authorLabel = Label(content, [UIFont systemFontOfSize:14], NSTextAlignmentLeft);
         _percentLabel = Label(content, [UIFont systemFontOfSize:12], NSTextAlignmentLeft);
@@ -64,6 +68,7 @@ static UILabel *Label(UIView *parent, UIFont *font, NSTextAlignment alignment) {
                  lastRead:(NSString *)lastRead {
     self.bookIdentifier = book.identifier;
     self.coverView.layer.borderColor = theme.border.CGColor;
+    self.cornerMask.tintColor = theme.background;
     self.titleLabel.text = book.title;
     self.titleLabel.textColor = theme.text;
     self.authorLabel.text = book.author;
@@ -94,6 +99,7 @@ static UILabel *Label(UIView *parent, UIFont *font, NSTextAlignment alignment) {
             height = self.contentView.bounds.size.height;
     CGFloat textX = kThumbWidth + 16, rightWidth = 170;
     self.coverView.frame = CGRectMake(0, (height - kThumbHeight) / 2, kThumbWidth, kThumbHeight);
+    self.cornerMask.frame = self.coverView.bounds;
     CGFloat textWidth = width - textX - rightWidth - 16;
     self.titleLabel.frame = CGRectMake(textX, 12, textWidth, 24);
     self.authorLabel.frame = CGRectMake(textX, 37, textWidth, 18);

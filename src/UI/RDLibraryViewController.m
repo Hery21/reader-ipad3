@@ -315,8 +315,6 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
         RDBook *book = self.featured;
         __weak typeof(self) weakSelf = self;
         [self.covers coverForBook:book
-                             size:CGSizeMake(100, 150)
-                           corner:10
                              done:^(UIImage *cover) {
                                  if (weakSelf.featured == book)
                                      weakSelf.header.featuredCoverView.image = cover;
@@ -571,8 +569,6 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
                        lastRead:book.lastRead > 0 ? [@"Last read: " stringByAppendingString:when]
                                                   : when];
         [self.covers coverForBook:book
-                             size:CGSizeMake(48, 72)
-                           corner:4
                              done:^(UIImage *cover) {
                                  if ([cell.bookIdentifier isEqualToString:book.identifier])
                                      cell.coverView.image = cover;
@@ -582,10 +578,7 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     RDBookCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"grid"
                                                                  forIndexPath:indexPath];
     [cell configureWithBook:book theme:theme];
-    CGFloat width = [self coverWidthForWidth:collectionView.bounds.size.width];
     [self.covers coverForBook:book
-                         size:CGSizeMake(width, floor(width * 1.5))
-                       corner:8
                          done:^(UIImage *cover) {
                              if ([cell.bookIdentifier isEqualToString:book.identifier])
                                  cell.coverView.image = cover;

@@ -107,6 +107,20 @@ static UIImage *ColourIcon(void (^draw)(void)) {
     });
 }
 
++ (UIImage *)cornerMaskWithRadius:(CGFloat)radius {
+    CGFloat side = radius * 2 + 2;
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(side, side), NO, 0);
+    [[UIColor blackColor] setFill];
+    UIRectFill(CGRectMake(0, 0, side, side));
+    CGContextSetBlendMode(UIGraphicsGetCurrentContext(), kCGBlendModeClear);
+    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, side, side)
+                                cornerRadius:radius] fill];
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return [[image resizableImageWithCapInsets:UIEdgeInsetsMake(radius, radius, radius, radius)]
+        imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
 + (UIImage *)clear {
     return Icon(^{
         Stroke([UIBezierPath bezierPathWithOvalInRect:CGRectMake(3, 3, 18, 18)]);

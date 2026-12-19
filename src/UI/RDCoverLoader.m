@@ -2,13 +2,22 @@
 #import "RDLaunchLog.h"
 #import "RDLibraryTheme.h"
 #import "RDPDFDocument.h"
+#import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
 
 @interface RDCoverLoader ()
 @property (nonatomic, strong) RDLibrary *library;
-@property (nonatomic, strong) NSCache *cache; // "id@width" -> UIImage
-@property (nonatomic, strong) dispatch_queue_t queue;
+@property (nonatomic, strong) NSCache *cache;             // book id -> UIImage
+@property (nonatomic, strong) dispatch_queue_t makeQueue; // makes thumbnails, one at a time
+@property (nonatomic, strong)
+    NSMutableDictionary *waiting;             // book id -> blocks to call (main thread)
+@property (nonatomic, copy) NSString *folder; // where the thumbnails are kept
 @end
+
+/// Every cover is made once at this size (points; 2 pixels each) and shown scaled to any cell: no
+/// redrawing when the screen turns or the view changes between grid, list and card.
+static const CGSize kCoverSize = {170, 255};
+static const CGFloat kCoverScale = 2;
 
 @implementation RDCoverLoader
 
@@ -17,21 +26,31 @@
         _library = library;
         _cache = [[NSCache alloc] init];
         _cache.totalCostLimit = 24 * 1024 * 1024;
-        _queue = dispatch_queue_create("dev.local.reader.covers", DISPATCH_QUEUE_SERIAL);
+        _makeQueue = dispatch_queue_create("dev.local.reader.covers", DISPATCH_QUEUE_SERIAL);
+        _waiting = [NSMutableDictionary dictionary];
+        // Thumbnails are only a saving of work, so they live where the system may clear them.
+        _folder = [[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
+            firstObject] stringByAppendingPathComponent:@"Covers"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:_folder
+                                  withIntermediateDirectories:YES
+                                                   attributes:nil
+                                                        error:NULL];
     }
     return self;
 }
 
-static NSString *Key(RDBook *book, CGSize size) {
-    return [NSString stringWithFormat:@"%@@%.0fx%.0f", book.identifier, size.width, size.height];
+- (NSString *)thumbnailPathForBook:(RDBook *)book {
+    return [[self.folder stringByAppendingPathComponent:book.identifier]
+        stringByAppendingPathExtension:@"jpg"];
 }
 
 - (void)forgetBook:(RDBook *)book {
-    [self.cache removeAllObjects]; // keys carry sizes; deleting a book is rare
+    [self.cache removeObjectForKey:book.identifier];
+    [[NSFileManager defaultManager] removeItemAtPath:[self thumbnailPathForBook:book] error:NULL];
 }
 
 /// A stand-in cover: a flat colour chosen from the book's id, a sun over two hills, the title.
-static UIImage *DrawnCover(RDBook *book, CGSize size, CGFloat corner) {
+static UIImage *DrawnCover(RDBook *book, CGSize size) {
     static const unsigned palette[] = {0xF6B53C, 0x2B6CB0, 0x2F7D4F, 0xF4A58A, 0xF08A24, 0x6B4C9A};
     static const BOOL darkText[] = {YES, NO, NO, YES, NO, NO};
     NSUInteger which = book.identifier.hash % 6;
@@ -44,9 +63,8 @@ static UIImage *DrawnCover(RDBook *book, CGSize size, CGFloat corner) {
                                    green:g + (1 - g) * 0.6
                                     blue:b + (1 - b) * 0.6
                                    alpha:1];
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0);
+    UIGraphicsBeginImageContextWithOptions(size, YES, kCoverScale);
     CGRect box = CGRectMake(0, 0, size.width, size.height);
-    [[UIBezierPath bezierPathWithRoundedRect:box cornerRadius:corner] addClip];
     [sky setFill];
     UIRectFill(box);
     [sun setFill];
@@ -82,7 +100,8 @@ static UIImage *DrawnCover(RDBook *book, CGSize size, CGFloat corner) {
     return image;
 }
 
-/// A PDF's cover: its first page, drawn about `size` points big. Nil if it cannot be read.
+/// A PDF's cover: its first page, filling the width of `size`; what hangs below is cut off. Nil if
+/// it cannot be read.
 static UIImage *FirstPageOfPDF(NSString *path, CGSize size) {
     if (!path)
         return nil;
@@ -92,22 +111,19 @@ static UIImage *FirstPageOfPDF(NSString *path, CGSize size) {
     CGSize page = [document sizeOfPage:0];
     if (page.width < 1 || page.height < 1)
         return nil;
-    // The page fills the cover's width; what hangs below is cut off.
     CGSize whole = CGSizeMake(size.width, size.width * page.height / page.width);
     return [document imageOfPage:0
                             size:whole
                           region:CGRectMake(0, 0, size.width, MIN(size.height, whole.height))
-                           scale:[UIScreen mainScreen].scale
+                           scale:kCoverScale
                              ink:0x000000
                            paper:0xFFFFFF
                           corner:0];
 }
 
-/// `image` filled into `size` (cropped to fit), with rounded corners.
-static UIImage *Fitted(UIImage *image, CGSize size, CGFloat corner) {
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0);
-    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, size.width, size.height)
-                                cornerRadius:corner] addClip];
+/// `image` filled into `size` (cropped to fit), opaque.
+static UIImage *Fitted(UIImage *image, CGSize size) {
+    UIGraphicsBeginImageContextWithOptions(size, YES, kCoverScale);
     CGFloat scale = MAX(size.width / image.size.width, size.height / image.size.height);
     CGSize drawn = CGSizeMake(image.size.width * scale, image.size.height * scale);
     [image drawInRect:CGRectMake((size.width - drawn.width) / 2, (size.height - drawn.height) / 2,
@@ -117,49 +133,78 @@ static UIImage *Fitted(UIImage *image, CGSize size, CGFloat corner) {
     return cover;
 }
 
-- (void)coverForBook:(RDBook *)book
-                size:(CGSize)size
-              corner:(CGFloat)corner
-                done:(void (^)(UIImage *))done {
-    NSString *key = Key(book, size);
-    UIImage *cached = [self.cache objectForKey:key];
+/// A picture file decoded right now, on this thread (a plain UIImage decodes later, when it is
+/// first drawn, which would be on the main thread).
+static UIImage *DecodedImageAtPath(NSString *path) {
+    CGImageSourceRef source =
+        CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+    if (!source)
+        return nil;
+    CGImageRef picture = CGImageSourceCreateImageAtIndex(
+        source, 0,
+        (__bridge CFDictionaryRef)
+            @{(id)kCGImageSourceShouldCacheImmediately : @YES});
+    CFRelease(source);
+    if (!picture)
+        return nil;
+    UIImage *image = [UIImage imageWithCGImage:picture
+                                         scale:kCoverScale
+                                   orientation:UIImageOrientationUp];
+    CGImageRelease(picture);
+    return image;
+}
+
+/// Makes the thumbnail from the book's own cover file, its PDF's first page, or a drawn stand-in,
+/// and keeps it. Runs on `makeQueue`.
+- (UIImage *)makeThumbnailForBook:(RDBook *)book {
+    NSString *source = [self.library coverPathForBook:book];
+    UIImage *image = source ? [UIImage imageWithContentsOfFile:source] : nil;
+    if (!image && book.format == RDBookFormatPDF) {
+        CFTimeInterval started = CACurrentMediaTime();
+        image = FirstPageOfPDF([self.library filePathForBook:book], kCoverSize);
+        NSLog(@"RD covers: drew the PDF cover of %@ in %.0f ms", book.title,
+              (CACurrentMediaTime() - started) * 1000);
+    }
+    UIImage *cover = image ? Fitted(image, kCoverSize) : DrawnCover(book, kCoverSize);
+    NSData *jpeg = UIImageJPEGRepresentation(cover, 0.88);
+    if (jpeg)
+        [jpeg writeToFile:[self thumbnailPathForBook:book] atomically:YES];
+    return cover;
+}
+
+- (void)coverForBook:(RDBook *)book done:(void (^)(UIImage *))done {
+    NSString *identifier = book.identifier;
+    UIImage *cached = [self.cache objectForKey:identifier];
     if (cached) {
         done(cached);
         return;
     }
-    NSString *pdfPath = book.format == RDBookFormatPDF ? [self.library filePathForBook:book] : nil;
-    NSString *folder = [self.library.rootPath stringByAppendingPathComponent:@"Covers"];
+    NSMutableArray *callbacks = self.waiting[identifier];
+    if (callbacks) { // already being made: wait for that one
+        [callbacks addObject:[done copy]];
+        return;
+    }
+    self.waiting[identifier] = [NSMutableArray arrayWithObject:[done copy]];
+    NSString *thumbnail = [self thumbnailPathForBook:book];
     __weak typeof(self) weakSelf = self;
-    dispatch_async(self.queue, ^{
-        // Looked for now, not when asked: an earlier request for this book may have made the file.
-        NSString *path = [weakSelf.library coverPathForBook:book];
-        UIImage *image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-        if (!image && pdfPath) {
-            // A PDF's first page is drawn once, at a size good for any cell, and kept as a file
-            // like an EPUB's cover, so the library opens without touching the PDF again.
-            CFTimeInterval started = CACurrentMediaTime();
-            image = FirstPageOfPDF(pdfPath, CGSizeMake(400, 600));
-            NSLog(@"RD covers: drew the PDF cover of %@ in %.0f ms", book.title,
-                  (CACurrentMediaTime() - started) * 1000);
-            NSData *jpeg = image ? UIImageJPEGRepresentation(image, 0.85) : nil;
-            if (jpeg) {
-                [[NSFileManager defaultManager] createDirectoryAtPath:folder
-                                          withIntermediateDirectories:YES
-                                                           attributes:nil
-                                                                error:NULL];
-                [jpeg
-                    writeToFile:[folder stringByAppendingPathComponent:
-                                            [book.identifier stringByAppendingPathExtension:@"jpg"]]
-                     atomically:YES];
-            }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        UIImage *cover = DecodedImageAtPath(thumbnail);
+        __block UIImage *made = nil;
+        if (!cover) {
+            dispatch_sync(weakSelf.makeQueue, ^{
+                made = [weakSelf makeThumbnailForBook:book];
+            });
+            cover = made;
         }
-        UIImage *cover = image ? Fitted(image, size, corner) : DrawnCover(book, size, corner);
         dispatch_async(dispatch_get_main_queue(), ^{
             RDLaunchLog([@"cover ready: " stringByAppendingString:book.title]);
             [weakSelf.cache setObject:cover
-                               forKey:key
-                                 cost:(NSUInteger)(size.width * size.height * 4 * 4)];
-            done(cover);
+                               forKey:identifier
+                                 cost:(NSUInteger)(kCoverSize.width * kCoverSize.height * 16)];
+            NSArray *blocks = weakSelf.waiting[identifier];
+            [weakSelf.waiting removeObjectForKey:identifier];
+            for (void (^block)(UIImage *) in blocks)
+                block(cover);
         });
     });
 }

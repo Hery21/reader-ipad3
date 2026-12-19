@@ -11,6 +11,7 @@ static const CGFloat kMargin = 40, kButton = 44, kCardHeight = 170;
 @property (nonatomic, strong) UIView *filterDot;
 @property (nonatomic, strong) UILabel *titleLabel, *authorLabel, *placeLabel;
 @property (nonatomic, strong) NSArray<UILabel *> *statLabels;
+@property (nonatomic, strong) UIImageView *coverMask;
 @property (nonatomic, strong) UILabel *quoteLabel;
 @property (nonatomic, strong) UIView *quoteBar;
 @property (nonatomic, strong) RDProgressRingView *ring;
@@ -71,6 +72,10 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         _featuredCoverView = [[UIImageView alloc] init];
         _featuredCoverView.userInteractionEnabled = NO;
         [_featuredCard addSubview:_featuredCoverView];
+        _coverMask = [[UIImageView alloc] initWithImage:[RDLibraryIcons cornerMaskWithRadius:10]];
+        _coverMask.autoresizingMask =
+            UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [_featuredCoverView addSubview:_coverMask];
         _titleLabel = Label(_featuredCard, [UIFont fontWithName:@"Georgia-Bold" size:24]);
         _titleLabel.numberOfLines = 2;
         _authorLabel = Label(_featuredCard, [UIFont systemFontOfSize:15]);
@@ -178,6 +183,7 @@ static UILabel *Label(UIView *parent, UIFont *font) {
     self.quoteLabel.textColor = theme.secondary;
     self.quoteBar.backgroundColor = theme.accent;
     self.featuredCoverView.layer.borderColor = theme.border.CGColor;
+    self.coverMask.tintColor = theme.card;
     self.continueButton.backgroundColor = theme.accent;
     [self.continueButton setTitleColor:theme.onAccent forState:UIControlStateNormal];
     self.ring.trackColor = theme.border;
@@ -248,6 +254,7 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         CGFloat cardWidth = width - 2 * kMargin;
         self.featuredCard.frame = CGRectMake(kMargin, y, cardWidth, kCardHeight);
         self.featuredCoverView.frame = CGRectMake(10, 10, 100, 150);
+        self.coverMask.frame = self.featuredCoverView.bounds;
         CGFloat ring = 96, ringX = cardWidth - 16 - ring, textX = 134, textWidth = 250;
         self.ring.frame = CGRectMake(ringX, (kCardHeight - ring) / 2, ring, ring);
         CGFloat titleHeight = [self.titleLabel sizeThatFits:CGSizeMake(textWidth, 70)].height;
