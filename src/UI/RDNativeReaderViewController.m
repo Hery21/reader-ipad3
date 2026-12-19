@@ -35,6 +35,11 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic) NSRange selectionStartWord;
 /// The highlight whose menu (Remove) is showing, if any.
 @property (nonatomic, strong) RDHighlight *menuHighlight;
+/// Highlighter mode: a drag across text highlights it; swipes do not turn pages (edge taps still
+/// do).
+@property (nonatomic) BOOL highlighting;
+@property (nonatomic, strong) UIPanGestureRecognizer *highlighterPan;
+@property (nonatomic, strong) UIButton *highlighterBadge;
 /// Where the reader is: changed only when the reader turns a page, never by a relayout.
 @property (nonatomic, strong) RDLocation *anchor;
 /// Touched only on `queue`: flows by chapter, and laid-out chapters by chapter.
@@ -146,6 +151,11 @@ static const CGFloat kTurnZone = 0.2;
         [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handlePress:)];
     press.delegate = self;
     [self.pager.view addGestureRecognizer:press];
+    self.highlighterPan =
+        [[UIPanGestureRecognizer alloc] initWithTarget:self
+                                                action:@selector(handleHighlighterPan:)];
+    self.highlighterPan.enabled = NO;
+    [self.pager.view addGestureRecognizer:self.highlighterPan];
     [UIMenuController sharedMenuController].menuItems = @[
         [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(highlightSelection:)],
         [[UIMenuItem alloc] initWithTitle:@"Colour" action:@selector(chooseColour:)],
@@ -162,7 +172,11 @@ static const CGFloat kTurnZone = 0.2;
         [[UIBarButtonItem alloc] initWithTitle:@"Contents"
                                          style:UIBarButtonItemStylePlain
                                         target:self
-                                        action:@selector(showContents)]
+                                        action:@selector(showContents)],
+        [[UIBarButtonItem alloc] initWithTitle:@"Highlighter"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(startHighlighting)]
     ];
 
     RDLocation *saved = self.store.position;
@@ -515,7 +529,79 @@ static const CGFloat kTurnZone = 0.2;
     self.currentPage.selection = NSMakeRange(0, 0);
     self.menuHighlight = nil;
     [[UIMenuController sharedMenuController] setMenuVisible:NO animated:YES];
-    [self setPageTurningEnabled:YES];
+    [self setPageTurningEnabled:!self.highlighting];
+}
+
+// ---- highlighter mode ----
+
+- (void)startHighlighting {
+    self.highlighting = YES;
+    self.highlighterPan.enabled = YES;
+    [self setPageTurningEnabled:NO];
+    [self.navigationController setNavigationBarHidden:YES animated:YES];
+    if (!self.highlighterBadge) {
+        UIButton *badge = [UIButton buttonWithType:UIButtonTypeCustom];
+        [badge setTitle:@"Highlighting · tap to stop" forState:UIControlStateNormal];
+        [badge setTitleColor:[UIColor colorWithWhite:0.15 alpha:1] forState:UIControlStateNormal];
+        badge.titleLabel.font = [UIFont boldSystemFontOfSize:13];
+        badge.backgroundColor = [UIColor colorWithRed:1 green:0.86 blue:0.2 alpha:0.95];
+        badge.layer.cornerRadius = 14;
+        [badge addTarget:self
+                      action:@selector(stopHighlighting)
+            forControlEvents:UIControlEventTouchUpInside];
+        self.highlighterBadge = badge;
+    }
+    CGFloat width = 220;
+    self.highlighterBadge.frame =
+        CGRectMake((self.view.bounds.size.width - width) / 2, 10, width, 28);
+    self.highlighterBadge.autoresizingMask =
+        UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+    [self.view addSubview:self.highlighterBadge];
+}
+
+- (void)stopHighlighting {
+    self.highlighting = NO;
+    self.highlighterPan.enabled = NO;
+    [self.highlighterBadge removeFromSuperview];
+    [self clearSelection];
+}
+
+/// Dragging over text in highlighter mode: whole words from where the finger went down to where it
+/// is, saved as a highlight when the finger lifts.
+- (void)handleHighlighterPan:(UIPanGestureRecognizer *)pan {
+    RDTextPageView *page = self.currentPage;
+    switch (pan.state) {
+    case UIGestureRecognizerStateBegan: {
+        // Where the finger went down, not where the pan was recognised a little later.
+        CGPoint start = [pan locationInView:page];
+        CGPoint moved = [pan translationInView:page];
+        start = CGPointMake(start.x - moved.x, start.y - moved.y);
+        NSUInteger index = [page characterIndexAtPoint:start nearest:NO];
+        if (index == NSNotFound)
+            return;
+        self.selectionStartWord = [page.chapter.flow wordRangeAtIndex:index];
+        page.selection = self.selectionStartWord;
+        break;
+    }
+    case UIGestureRecognizerStateChanged: {
+        if (!page.selection.length)
+            return;
+        NSUInteger index = [page characterIndexAtPoint:[pan locationInView:page] nearest:YES];
+        if (index != NSNotFound)
+            page.selection =
+                NSUnionRange(self.selectionStartWord, [page.chapter.flow wordRangeAtIndex:index]);
+        break;
+    }
+    case UIGestureRecognizerStateEnded:
+        if (page.selection.length) {
+            [self addHighlightFromSelection];
+            [self highlightsChanged];
+        }
+        break;
+    default:
+        [self clearSelection];
+        break;
+    }
 }
 
 - (NSString *)selectedText {
