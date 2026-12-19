@@ -175,6 +175,30 @@ Exactly like the EPUB reader (same bar, icons, themes, tools, panels, menus, not
 page turns). The only difference: the vertical scroll shows separate pages (sheets), not one
 continuous column of text. All features and all six themes.
 
+### 8.0 What KyBook does (read from its binary on Dec 20; ideas only, none of its code)
+- **Engine**: PDFium (a 3.2 MB armv7 framework), for drawing *and* text. Each page has a text page:
+  character count, the character at an index, the index at a point, the box of a character, the
+  boxes of a range, search by pattern, plus the page's links and the document's outline.
+- **Theme**: a render theme of just a *fore colour* and a *back colour* handed to the page renderer, so
+  the page bitmap comes out already in the theme's ink and paper (not a separate overlay). The same
+  theme object drives the text formats, so one theme list serves every format.
+- **Selection and highlights**: one shared selection record for every format: (page or chapter id,
+  position, length), where for a PDF the position and length are character indexes in that page's
+  text. One shared "document view" base class draws the page picture, the note highlights (from the
+  rectangles of each character range), the link rectangles and the selection, and uses the same
+  selection unit (word snapping, a magnifier while dragging) and menu as the text formats: Copy,
+  Mark, Note, Define, Translate, Share, Speak, Search. Fixed-layout formats (PDF, DjVu, comics) all
+  share it.
+- **Layout**: a vertical "roll" (a recycling scroll view with a height per page) and a paginated mode
+  (one zoomable page per screen); pages are re-rendered at the new scale when a zoom ends; fit modes
+  Text (margins cropped away), Width, Page; automatic margin cropping inside the engine.
+- **Also**: contents from the PDF outline, search, text-to-speech from the page text.
+
+What this changes in our plan: the design is confirmed (a text layer under page pictures, ranges
+stored per page, rectangles drawn from the range), and two parts get simpler: highlights reuse the
+record we already keep (section 8.4), and the theme is a two-colour map rather than my earlier
+multiply-and-invert idea.
+
 ### 8.2 Why it looks and works differently today
 - Built separately (milestone M6): a column of page pictures, a flat grey backdrop (#595959), the
   system navigation bar. The stock document-viewer look.
@@ -194,10 +218,10 @@ pins, bookmarks and themes, but no word selection or reflow.
 | Feature | In the PDF reader |
 |---|---|
 | Bar, icons, edge hints, ribbon, page label, squash buttons | Same (shared `RDReaderBar`) |
-| Six reading themes | Page tone applied in the drawing step: White as is; Sepia/Gray = page multiplied by the paper colour; Dark/Black/Night = page inverted and fitted to the theme's paper and ink. Backdrop = the theme's paper, a touch deeper; each page a sheet (6 pt corners, hairline border, no shadow). |
+| Six reading themes | As KyBook: the page is drawn through a two-colour map, **ink and paper** (dark pixels become the theme's ink, white pixels its paper, greys in between), so a dark theme needs no inversion and the paper is exact. Photos become two-tone. Backdrop = the theme's paper, a touch deeper; each page a sheet (6 pt corners, hairline border, no shadow). |
 | Page turn: Curl / Slide / Scroll | Same. Scroll = the stack of separate sheets, 16 pt apart (the one stated difference). |
 | Select text, handles, floating menu | Through the text layer: long press picks a word, drag by words, same capsule: Highlight, Note, Define, Copy, five colour dots |
-| Highlights (5 colours), highlighter mode | By words through the text layer; drawn as rounded bands on the page |
+| Highlights (5 colours), highlighter mode | By words through the text layer; drawn as rounded bands from the rectangles of the range. Stored in the **existing annotation store** exactly like an EPUB highlight: page number where the EPUB has the chapter, character range in that page's text, the quote, the colour, the note. So Notes, the library card counts, and quote repair work unchanged. |
 | Notes, notes list | Quote text, note, colour dot, "p. 204"; Delete swipe; bookmarks |
 | Contents | The PDF's own outline when it has one (many books do); else a list of pages |
 | Bookmarks, reading place, library card ("Page 204 of 311", "107 pages left") | Same |
@@ -220,8 +244,12 @@ position), so they show in both views.
   reliable on strange PDFs.
 - **B. MuPDF as a static library** (C, AGPLv3: fine for a personal app that is not distributed; sharing
   the app would mean offering its source). Gives character boxes, the outline, and fast rendering. It
-  must be built for armv7 / iOS 9 with the Theos clang (it is portable C; the source tarball is about
-  50-60 MB and bundles its own dependencies) and adds roughly 8-12 MB to the app.
+  must be built for armv7 / iOS 9 with the Theos clang (it is portable C with a plain Makefile; the
+  source tarball is about 50-60 MB and bundles its own dependencies) and adds a few MB to the app
+  (KyBook's whole PDFium kit is 3.2 MB, so size is not the worry).
+- **PDFium itself** (what KyBook uses; BSD licence, no AGPL) is the closest match, but it builds with
+  Chromium's own build system, which expects Xcode on a Mac for iOS and has no ready armv7 build, so
+  building it from this Linux machine is the harder road. MuPDF first.
 - **Recommended: B, after a one-session spike**: build it, extract a page of each sample PDF on the
   iPad, measure time on the A5X and the size. If the spike fails, fall back to A. Either way the logic
   that is ours (word ranges, paragraph rebuilding, anchoring highlights, outline to chapters) is
@@ -229,7 +257,7 @@ position), so they show in both views.
 
 ### 8.7 Build order for the PDF side
 - **P0 Spike**: text out of the two sample PDFs on the iPad (timing, accuracy, size).
-- **P1 Look** (after the shared bar): themed backdrop, sheet pages, page tone per theme, the PDF Aa panel.
+- **P1 Look** (after the shared bar): themed backdrop, sheet pages, ink/paper colour map per theme (done in the drawing code with CoreGraphics, or Core Image's false-colour filter; chosen when built), the PDF Aa panel.
 - **P2 Text layer in the page view**: word hit-testing, selection, handles, floating menu, highlights,
   highlighter mode, Define and Copy, quotes in Notes.
 - **P3 Scrubber and outline contents.**
@@ -241,5 +269,5 @@ pages.)
 ### 8.8 PDF decisions
 1. **Text layer**: spike MuPDF first (recommended; needs a source download), or write our own (A).
 2. **Reflow view**: yes, after P2 (recommended), or never.
-3. **Dark themes**: invert whole pages (recommended) or add an "Invert pages" switch.
+3. **Photos in themed pages**: two-tone like KyBook (recommended, simplest) or keep their colours (more work, later).
 4. **Scrubber thumbnail**: with a preview picture (recommended) or the page number only.

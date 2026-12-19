@@ -139,3 +139,25 @@ Navigation inputs, from `RockBookBaseController`: a tap recognizer (tap zones), 
 7. **FB2**: XML → small HTML (map `<section>`, `<title>`, `<epigraph>`, `<poem>`, `<v>` to divs with classes) → same pipeline. **MOBI**: libmobi (C, builds for armv7) → HTML → same pipeline. **PDF**: `CGPDFPage` drawn into a zooming scroll view, re-rendered on zoom end, with a `CATiledLayer` for sharpness. **Comics**: unzip and show images. **DjVu**: DjVuLibre (C++, a bigger porting job, so leave it for last).
 
 Order of value: EPUB → TXT → FB2 → PDF → comics → MOBI → DjVu.
+
+
+## PDF in depth (added Dec 20 2026, from the class dumps of `KxPdfiumKit` and `RockBookPdf*`)
+
+- **Engine**: PDFium in its own framework (`PDFIUM_Document`, `PDFIUM_Page`, `PDFIUM_TextPage`,
+  `PDFIUM_OutlineItem`, `PDFIUM_Link`), 3.2 MB for armv7. Pages are rendered with
+  `renderWithOptions:theme:`; options are scale, fit mode (page / width / text), crop margin,
+  annotations, smoothing off; the theme is just a fore colour and a back colour.
+- **Text layer** (`PDFIUM_TextPage`): `length`, `charAtIndex:`, `charIndexAtPoint:`, `string`,
+  `stringWithRange:`, `boundsForCharAtIndex:`, `rectsWithRange:`, `boundsWithRange:`, `textBox`,
+  `searchWithPattern:`. Pages also give links; the document gives an outline.
+- **One shared selection record** for all formats: `RockBookSelection` = (href, position, length,
+  progress). For a PDF the href names the page and position/length are character indexes in the page text.
+- **One shared view for fixed layouts** (`RockBookDocumentView`, subclassed by `RockBookPdfView` and
+  a CATiledLayer variant): draws the page image, the notes (rectangles from `rectsWithCharRange:`),
+  link rectangles and the selection layer; uses the same selection unit (word ranges, magnifier) and
+  menu as the text formats (Copy, Mark, Note, Define, Translate, Share, Speak, Search).
+- **Modes**: a vertical roll (`RockBookPdfRollController` on a recycling `KxPageScrollView` with a
+  height per page) and a paginated mode (`RockBookPdfPageController`, one zoomable page each); pages
+  re-render when zooming ends; a page cache; thumbnails; search controller; speech from page text.
+- **Configuration** is shared with the text formats: one theme object (back, text, second colours,
+  selection colour...), one page conf, one document conf (fit mode, brightness...).
