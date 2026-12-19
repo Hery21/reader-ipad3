@@ -255,6 +255,32 @@ position), so they show in both views.
   that is ours (word ranges, paragraph rebuilding, anchoring highlights, outline to chapters) is
   Foundation-only, host-tested, and sits behind a small interface so the extractor can be swapped.
 
+### 8.6b Spike result (Dec 20 2026): MuPDF works on the iPad 3
+MuPDF 1.25.6 was built for armv7 / iOS 9 with the Theos clang (no changes to its code; formats we do
+not need switched off; build recipe in `/run/media/hery21/Backup/experiment/mupdf-spike/build.sh`, full
+output in `spike-result.txt` there) and run on the iPad on both sample PDFs:
+
+| Measure | Result |
+|---|---|
+| Added to the app | about 3.2 MB (the test app is 3.7 MB, ours 0.45 MB) |
+| Memory | 11 MB at start, 21-23 MB after both books |
+| Open a PDF | 6 ms (0.9 MB, 209 pages), 87 ms (56.6 MB, 466 pages) |
+| Contents (outline) | 130 entries in 0.9 s for the 466-page book; *The Broken Buddha* has none |
+| Text of one page | 4-88 ms; 12 ms/page average over 120 pages of the architecture book, 17.5 ms/page for the other: 120 pages in 1.4-2.1 s, a whole 400-page book in about 6-7 s |
+| Drawing a page, 768 px wide | usually 80-140 ms (up to 350 ms for a picture page); at 2x 170-340 ms (up to 750 ms). Same range as today's drawing. |
+| Character positions | per character quads in page points, top-left origin (e.g. a 11 pt header at x 72, y 38): exactly what highlight rectangles need |
+| Readable text | *The Broken Buddha*: 215,915 characters in 120 pages, **0 unreadable**. *Architecture*: 8% of the characters in the first 120 pages are unreadable (U+FFFD), in headings, captions and some body pages (a font with no Unicode map); other pages 0%. Their positions are still known, so they can be highlighted, but their text (quote, Define, Copy, reflow) is lost. This is the file's fault: KyBook meets the same limit. |
+
+Conclusions: go with MuPDF. Draw the pages with it too (not CoreGraphics), so the picture and the
+text layer always agree on the page box. It has `fz_tint_pixmap(pix, black, white)`: it maps black to
+one colour and white to another, which is exactly the ink and paper map of section 8.4, done in one
+call after drawing. Reading a whole book's text takes seconds, so do it in the background the first
+time a book is opened and keep it in a cache file next to the book's notes. Load the outline in the
+background (it is the slowest call). Unreadable characters are dropped from reflowed text and shown
+as a gap in quotes. Licence: MuPDF is AGPLv3; fine for this personal app; do not share the app
+without offering its source. The libraries are about 9 MB of build output, so keep them out of git and
+rebuild them with the build script.
+
 ### 8.7 Build order for the PDF side
 - **P0 Spike**: text out of the two sample PDFs on the iPad (timing, accuracy, size).
 - **P1 Look** (after the shared bar): themed backdrop, sheet pages, ink/paper colour map per theme (done in the drawing code with CoreGraphics, or Core Image's false-colour filter; chosen when built), the PDF Aa panel.
