@@ -296,7 +296,10 @@ rebuild them with the build script.
   **Page scrubber**: shown with the top bar (the small page label goes while it shows); drag the knob
   and a bubble gives the page number and a small picture of that page; lifting goes there. The
   position/page arithmetic is Core (`RDScrub`).
-  Not yet: drag handles, the new bar, the pin callout.
+  The scrubber runs along the right edge for the vertical Scroll and along the bottom for Curl and
+  Slide. **Note callout**: tapping a pin, or the ✎ icon of a highlight with a note (PDF and EPUB),
+  shows the note in a small bubble with an Edit button (`RDNoteCallout`); Edit opens the editor.
+  Not yet: drag handles, the new bar.
 
 ### 8.7 Build order for the PDF side
 - **P0 Spike**: text out of the two sample PDFs on the iPad (timing, accuracy, size).

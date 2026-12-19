@@ -19,6 +19,8 @@
 - (CGRect)rectForRange:(NSRange)range;
 /// The highlight whose text is under the point, the last drawn one if they overlap.
 - (RDHighlight *)highlightAtPoint:(CGPoint)point;
+/// Where a highlight's note icon is, in this view's coordinates (CGRectNull if it has none).
+- (CGRect)noteIconRectForHighlight:(RDHighlight *)highlight;
 /// The highlight whose note icon is under the point.
 - (RDHighlight *)noteIconAtPoint:(CGPoint)point;
 @end

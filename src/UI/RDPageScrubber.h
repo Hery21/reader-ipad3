@@ -4,6 +4,9 @@
 /// shows the page number and, once it has been drawn, a small picture of that page; lifting the
 /// finger goes to that page.
 @interface RDPageScrubber : UIView
+/// Along the right edge (top is the first page) for a vertical scroll; along the bottom (left is
+/// the first page) otherwise.
+@property (nonatomic) BOOL vertical;
 @property (nonatomic) NSUInteger pageCount;
 /// Where the knob rests (the page being read); ignored while a finger is down.
 @property (nonatomic) NSUInteger page;

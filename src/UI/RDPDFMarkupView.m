@@ -78,6 +78,10 @@
     return CGRectMake(self.bounds.size.width - 28, CGRectGetMidY(line) - 11, 22, 22);
 }
 
+- (CGRect)noteIconRectForHighlight:(RDHighlight *)highlight {
+    return [self iconRectForHighlight:highlight];
+}
+
 - (RDHighlight *)noteIconAtPoint:(CGPoint)point {
     for (RDHighlight *highlight in self.highlights) {
         if (!highlight.note.length)

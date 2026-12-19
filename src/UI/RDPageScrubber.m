@@ -57,6 +57,11 @@ static const CGFloat kInset = 24, kKnob = 28, kTrack = 4, kPreviewWidth = 84, kP
     self.preview.backgroundColor = [ink colorWithAlphaComponent:0.06];
 }
 
+- (void)setVertical:(BOOL)vertical {
+    _vertical = vertical;
+    [self setNeedsLayout];
+}
+
 - (void)setPageCount:(NSUInteger)pageCount {
     _pageCount = pageCount;
     [self setNeedsLayout];
@@ -68,29 +73,43 @@ static const CGFloat kInset = 24, kKnob = 28, kTrack = 4, kPreviewWidth = 84, kP
         [self setNeedsLayout];
 }
 
+/// The length of the track.
+- (CGFloat)trackLength {
+    return (self.vertical ? self.bounds.size.height : self.bounds.size.width) - 2 * kInset;
+}
+
 - (CGFloat)knobCentreForFraction:(double)fraction {
-    return kInset + fraction * (self.bounds.size.width - 2 * kInset);
+    return kInset + fraction * [self trackLength];
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat width = self.bounds.size.width, middle = self.bounds.size.height / 2;
-    self.track.frame = CGRectMake(kInset, middle - kTrack / 2, width - 2 * kInset, kTrack);
+    CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
     NSUInteger shown = self.dragging ? self.touchedPage : self.page;
-    CGFloat x = [self knobCentreForFraction:[RDScrub fractionOfPage:shown
-                                                          pageCount:self.pageCount]];
-    self.fill.frame = CGRectMake(kInset, middle - kTrack / 2, x - kInset, kTrack);
-    self.knob.frame = CGRectMake(x - kKnob / 2, middle - kKnob / 2, kKnob, kKnob);
+    CGFloat at = [self knobCentreForFraction:[RDScrub fractionOfPage:shown
+                                                           pageCount:self.pageCount]];
     CGFloat bubbleWidth = kPreviewWidth + 16, bubbleHeight = kPreviewHeight + 8 + 4 + 18 + 8;
-    CGFloat bubbleX = MAX(0, MIN(width - bubbleWidth, x - bubbleWidth / 2));
+    if (self.vertical) {
+        self.track.frame = CGRectMake(width / 2 - kTrack / 2, kInset, kTrack, height - 2 * kInset);
+        self.fill.frame = CGRectMake(width / 2 - kTrack / 2, kInset, kTrack, at - kInset);
+        self.knob.frame = CGRectMake(width / 2 - kKnob / 2, at - kKnob / 2, kKnob, kKnob);
+        CGFloat bubbleY = MAX(0, MIN(height - bubbleHeight, at - bubbleHeight / 2));
+        self.bubble.frame = CGRectMake(-bubbleWidth - 10, bubbleY, bubbleWidth, bubbleHeight);
+        return;
+    }
+    self.track.frame = CGRectMake(kInset, height / 2 - kTrack / 2, width - 2 * kInset, kTrack);
+    self.fill.frame = CGRectMake(kInset, height / 2 - kTrack / 2, at - kInset, kTrack);
+    self.knob.frame = CGRectMake(at - kKnob / 2, height / 2 - kKnob / 2, kKnob, kKnob);
+    CGFloat bubbleX = MAX(0, MIN(width - bubbleWidth, at - bubbleWidth / 2));
     self.bubble.frame = CGRectMake(bubbleX, -bubbleHeight - 10, bubbleWidth, bubbleHeight);
 }
 
 // ---- touches ----
 
 - (void)moveTo:(UITouch *)touch {
-    CGFloat width = self.bounds.size.width - 2 * kInset;
-    double fraction = width > 0 ? ([touch locationInView:self].x - kInset) / width : 0;
+    CGFloat length = [self trackLength];
+    CGPoint at = [touch locationInView:self];
+    double fraction = length > 0 ? ((self.vertical ? at.y : at.x) - kInset) / length : 0;
     NSUInteger page = [RDScrub pageAtFraction:fraction pageCount:self.pageCount];
     BOOL changed = !self.dragging || page != self.touchedPage;
     self.dragging = YES;

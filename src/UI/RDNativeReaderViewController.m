@@ -5,7 +5,9 @@
 #import "RDContentsViewController.h"
 #import "RDEPUBPackage.h"
 #import "RDLibraryQuery.h"
+#import "RDLibraryTheme.h"
 #import "RDLocation.h"
+#import "RDNoteCallout.h"
 #import "RDNoteViewController.h"
 #import "RDPageOverlap.h"
 #import "RDReaderSettings.h"
@@ -41,6 +43,8 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic, strong) NSMutableArray<RDTextChapter *> *stripChapters;
 @property (nonatomic, strong) NSMutableDictionary *scrollPages; // "chapter:page" -> RDTextPageView
 @property (nonatomic) BOOL adjustingStrip;
+/// The note bubble that is open, if any.
+@property (nonatomic, weak) RDNoteCallout *callout;
 /// In the scroll: one fixed ribbon in the corner, shown while most of a bookmarked page is on
 /// screen (a ribbon on each page would float mid-screen).
 @property (nonatomic, strong) UIImageView *ribbonView;
@@ -794,7 +798,7 @@ static const CGFloat kTurnZone = 0.2;
     CGPoint onPage = [tap locationInView:self.currentPage];
     NSArray<RDHighlight *> *notes = [self.currentPage notesAtPoint:onPage];
     if (notes.count == 1) {
-        [self openNoteForHighlight:notes.firstObject];
+        [self showCalloutForNote:notes.firstObject onPage:self.currentPage];
         return;
     }
     if (notes.count > 1) {
@@ -1060,6 +1064,24 @@ static NSArray *HighlightColorNames(void) {
     [self presentViewController:navigation animated:YES completion:nil];
 }
 
+/// A note shows in a bubble by its margin icon, with an Edit button for the editor.
+- (void)showCalloutForNote:(RDHighlight *)note onPage:(RDTextPageView *)page {
+    __weak typeof(self) weakSelf = self;
+    RDReaderTheme *theme = self.settings.theme;
+    [self.callout dismiss];
+    self.callout = [RDNoteCallout
+        showInView:self.view
+            anchor:[page convertRect:[page iconRectForNotes:@[ note ]] toView:self.view]
+             title:[RDLibraryQuery excerptOfText:note.quote maxLength:70]
+              text:note.note
+             paper:[RDLibraryTheme colorFromHex:theme.paperRGB]
+               ink:[RDLibraryTheme colorFromHex:theme.inkRGB]
+            accent:[RDLibraryTheme colorFromHex:self.settings.themeIndex >= 3 ? 0xFFB830 : 0xFF9B2F]
+            onEdit:^{
+                [weakSelf openNoteForHighlight:note];
+            }];
+}
+
 /// Several notes share one margin icon: pick which to open.
 - (void)chooseAmongNotes:(NSArray<RDHighlight *> *)notes {
     UIAlertController *sheet =
@@ -1277,6 +1299,7 @@ static NSArray *HighlightColorNames(void) {
 - (void)viewWillTransitionToSize:(CGSize)size
        withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    [self.callout dismiss];
     [coordinator
         animateAlongsideTransition:nil
                         completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {

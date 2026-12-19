@@ -176,6 +176,10 @@ static UIColor *HighlightColor(NSUInteger index) {
     return CGRectMake(centerX - size / 2, CGRectGetMidY(line) - size / 2, size, size);
 }
 
+- (CGRect)iconRectForNotes:(NSArray<RDHighlight *> *)notes {
+    return [self iconRectForGroup:notes];
+}
+
 - (NSArray<RDHighlight *> *)notesAtPoint:(CGPoint)point {
     for (NSArray *group in self.noteGroups)
         if (CGRectContainsPoint(CGRectInset([self iconRectForGroup:group], -12, -12), point))

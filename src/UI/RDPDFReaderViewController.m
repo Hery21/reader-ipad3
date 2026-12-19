@@ -4,6 +4,7 @@
 #import "RDContentsViewController.h"
 #import "RDLibraryQuery.h"
 #import "RDLibraryTheme.h"
+#import "RDNoteCallout.h"
 #import "RDNoteViewController.h"
 #import "RDPDFDocument.h"
 #import "RDPDFDrawPlan.h"
@@ -168,6 +169,8 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 @property (nonatomic, strong) RDPageScrubber *scrubber;
 @property (nonatomic) NSUInteger previewWanted; // the page the scrubber wants a picture of
 @property (nonatomic) BOOL previewBusy;
+/// The note bubble that is open, if any.
+@property (nonatomic, weak) RDNoteCallout *callout;
 /// In the column: one fixed ribbon in the corner, shown while most of a bookmarked page is on
 /// screen (a ribbon on each page would float mid-screen).
 @property (nonatomic, strong) UIImageView *ribbonView;
@@ -362,7 +365,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     self.ribbonView.frame = CGRectMake(width - 72, 0, 40, 60);
     self.pageLabel.frame =
         CGRectMake((width - 120) / 2, self.view.bounds.size.height - 34, 120, 22);
-    self.scrubber.frame = CGRectMake(40, self.view.bounds.size.height - 76, width - 80, 44);
+    [self layOutScrubber];
 }
 
 - (void)showProblem:(NSString *)problem {
@@ -768,6 +771,17 @@ static const NSInteger kPinTag = 452;
             pin = candidate;
     if (!pin)
         return;
+    __weak typeof(self) weakSelf = self;
+    // A tap shows the note in a bubble; its Edit button opens the editor.
+    [self showCalloutAt:[self.view convertRect:button.bounds fromView:button]
+                  title:[NSString stringWithFormat:@"Page %lu", (unsigned long)pin.page + 1]
+                   text:pin.text
+                 onEdit:^{
+                     [weakSelf editPin:pin];
+                 }];
+}
+
+- (void)editPin:(RDPin *)pin {
     NSString *identifier = pin.identifier;
     NSUInteger page = pin.page;
     __weak typeof(self) weakSelf = self;
@@ -785,6 +799,23 @@ static const NSInteger kPinTag = 452;
                     [weakSelf saveMarks];
                     [weakSelf refreshPage:page];
                 }];
+}
+
+- (void)showCalloutAt:(CGRect)anchor
+                title:(NSString *)title
+                 text:(NSString *)text
+               onEdit:(void (^)(void))onEdit {
+    [self.callout dismiss];
+    RDReaderTheme *theme = self.settings.theme;
+    self.callout =
+        [RDNoteCallout showInView:self.view
+                           anchor:anchor
+                            title:title
+                             text:text
+                            paper:ColorFromRGB(theme.paperRGB)
+                              ink:ColorFromRGB(theme.inkRGB)
+                           accent:ColorFromRGB(self.settings.themeIndex >= 3 ? 0xFFB830 : 0xFF9B2F)
+                           onEdit:onEdit];
 }
 
 - (void)editNoteTitled:(NSString *)title text:(NSString *)text onSave:(void (^)(NSString *))onSave {
@@ -1007,6 +1038,7 @@ static const NSInteger kPinTag = 452;
 - (void)viewWillTransitionToSize:(CGSize)size
        withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    [self.callout dismiss];
     // The page and place on it stay; viewDidLayoutSubviews lays out for the new width.
     NSUInteger page = self.currentPage;
     double fraction = self.currentFraction;
@@ -1162,6 +1194,14 @@ static const NSInteger kPinTag = 452;
         [weakSelf saveNow];
     };
     [self.view addSubview:self.scrubber];
+}
+
+/// Along the right edge for the vertical scroll, along the bottom for the page turns.
+- (void)layOutScrubber {
+    CGFloat width = self.view.bounds.size.width, height = self.view.bounds.size.height;
+    self.scrubber.vertical = !self.pager;
+    self.scrubber.frame = self.pager ? CGRectMake(40, height - 76, width - 80, 44)
+                                     : CGRectMake(width - 64, 110, 44, MAX(160, height - 110 - 90));
 }
 
 - (void)colourScrubber {
@@ -1507,7 +1547,14 @@ static const NSInteger kPinTag = 452;
     CGPoint point = [tap locationInView:markup];
     RDHighlight *note = [markup noteIconAtPoint:point];
     if (note) {
-        [self openNoteForHighlight:note];
+        __weak typeof(self) weakSelf = self;
+        [self showCalloutAt:[markup convertRect:[markup noteIconRectForHighlight:note]
+                                         toView:self.view]
+                      title:[RDLibraryQuery excerptOfText:note.quote maxLength:70]
+                       text:note.note
+                     onEdit:^{
+                         [weakSelf openNoteForHighlight:note];
+                     }];
         return YES;
     }
     RDHighlight *highlight = [markup highlightAtPoint:point];
@@ -1602,6 +1649,7 @@ static const NSInteger kPinTag = 452;
         self.scrollView.hidden = NO;
         [self.scrollView addGestureRecognizer:self.highlighterPan]; // moves it from the pager
         self.layout = nil; // laid out again on the next layout pass
+        [self layOutScrubber];
         [self.view setNeedsLayout];
         return;
     }
@@ -1633,6 +1681,7 @@ static const NSInteger kPinTag = 452;
     [self.pager.view addGestureRecognizer:self.highlighterPan]; // moves it from the column
     self.currentPage = page;
     self.currentFraction = 0;
+    [self layOutScrubber];
     if (self.view.window)
         [self showPagedPage:page];
 }

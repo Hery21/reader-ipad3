@@ -28,6 +28,8 @@
 /// This chapter's highlights; those on this page are drawn behind the text.
 @property (nonatomic, copy) NSArray<RDHighlight *> *highlights;
 
+/// Where the margin icon for `notes` (one paragraph's highlights with notes) is, in this view.
+- (CGRect)iconRectForNotes:(NSArray<RDHighlight *> *)notes;
 /// The character under `point` (in this view), or NSNotFound if `point` is not on this page's
 /// text. With `nearest`, the closest character on the page instead, for dragging a selection.
 - (NSUInteger)characterIndexAtPoint:(CGPoint)point nearest:(BOOL)nearest;
