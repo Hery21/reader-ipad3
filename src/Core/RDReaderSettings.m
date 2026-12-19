@@ -118,6 +118,24 @@ static double Clamped(double value, double low, double high, double fallback) {
     return fonts;
 }
 
++ (double)fontSizeAfter:(double)size step:(NSInteger)step {
+    static const double ladder[] = {12, 14, 16, 18, 20, 22, 24, 27, 30, 34, 38, 44};
+    const int count = sizeof ladder / sizeof ladder[0];
+    if (step > 0) {
+        for (int i = 0; i < count; i++)
+            if (ladder[i] > size)
+                return ladder[i];
+        return ladder[count - 1];
+    }
+    if (step < 0) {
+        for (int i = count - 1; i >= 0; i--)
+            if (ladder[i] < size)
+                return ladder[i];
+        return ladder[0];
+    }
+    return size;
+}
+
 + (RDReaderSettings *)defaultSettings {
     RDReaderSettings *settings = [[RDReaderSettings alloc] init];
     [settings setThemeIndex:1

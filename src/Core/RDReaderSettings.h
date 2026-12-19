@@ -49,6 +49,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<RDReaderTheme *> *)themes;
 + (NSArray<RDReaderFont *> *)fonts;
 
+/// The text size one rung up (`step` > 0) or down (`step` < 0) a fixed ladder from `size`, for the
+/// A+ and A- buttons. Stops at the smallest and largest sizes.
++ (double)fontSizeAfter:(double)size step:(NSInteger)step;
+
 + (RDReaderSettings *)defaultSettings;
 /// Reads what -dictionaryRepresentation wrote. Anything missing or of the wrong type takes its
 /// default; numbers out of range are clamped.

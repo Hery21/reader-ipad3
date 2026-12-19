@@ -221,3 +221,21 @@ RDTest(theLayoutKeyIsSafeInAFileName) {
             RDAssertTrue([character rangeOfCharacterFromSet:allowed].location != NSNotFound);
     }
 }
+
+RDTest(textSizeStepsUpAndDownALadderAndStopsAtTheEnds) {
+    RDAssertTrue([RDReaderSettings fontSizeAfter:20 step:1] == 22);
+    RDAssertTrue([RDReaderSettings fontSizeAfter:20 step:-1] == 18);
+    RDAssertTrue([RDReaderSettings fontSizeAfter:44 step:1] == 44);
+    RDAssertTrue([RDReaderSettings fontSizeAfter:12 step:-1] == 12);
+    // A size between rungs (from an older version, or clamping) goes to the next rung that way.
+    RDAssertTrue([RDReaderSettings fontSizeAfter:21 step:1] == 22);
+    RDAssertTrue([RDReaderSettings fontSizeAfter:21 step:-1] == 20);
+    // Every rung is a size the settings accept unchanged.
+    double size = 12;
+    for (int i = 0; i < 20; i++) {
+        double next = [RDReaderSettings fontSizeAfter:size step:1];
+        RDAssertTrue(next >= size && next <= 44);
+        size = next;
+    }
+    RDAssertTrue(size == 44);
+}
