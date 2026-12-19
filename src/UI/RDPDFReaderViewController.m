@@ -2,6 +2,7 @@
 #import "RDAnnotationStore.h"
 #import "RDAnnotationsViewController.h"
 #import "RDContentsViewController.h"
+#import "RDLibraryIcons.h"
 #import "RDLibraryQuery.h"
 #import "RDLibraryTheme.h"
 #import "RDNoteCallout.h"
@@ -12,6 +13,7 @@
 #import "RDPDFMarkupView.h"
 #import "RDPDFPagesViewController.h"
 #import "RDPageScrubber.h"
+#import "RDReaderBar.h"
 #import "RDReaderSettings.h"
 #import "RDSettingsViewController.h"
 #import "RDTextPageView.h"
@@ -160,7 +162,10 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 /// Highlighter mode: one finger drags across text to highlight it, two fingers scroll.
 @property (nonatomic) BOOL highlighting;
 @property (nonatomic) NSUInteger highlighterColor;
-@property (nonatomic, strong) UIBarButtonItem *highlighterButton;
+@property (nonatomic, strong) RDReaderBar *bar;
+@property (nonatomic, strong) UIButton *highlighterButton;
+@property (nonatomic, strong) UIButton *bookmarkButton;
+@property (nonatomic, strong) NSArray<UILabel *> *edgeHints; // "‹" and "›", shown briefly
 @property (nonatomic, strong) UIPanGestureRecognizer *highlighterPan;
 /// The PDF's table of contents, once read (nil until then).
 @property (nonatomic, copy) NSArray<RDEPUBTOCEntry *> *outline;
@@ -286,43 +291,13 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     [self.view addSubview:self.pageLabel];
     [self setUpScrubber];
 
-    self.highlighterButton = [[UIBarButtonItem alloc] initWithTitle:@"Highlighter"
-                                                              style:UIBarButtonItemStylePlain
-                                                             target:self
-                                                             action:@selector(highlighterTapped:)];
     self.highlighterPan =
         [[UIPanGestureRecognizer alloc] initWithTarget:self
                                                 action:@selector(handleHighlighterPan:)];
     self.highlighterPan.enabled = NO;
     self.highlighterPan.maximumNumberOfTouches = 1; // two fingers scroll
     [self.scrollView addGestureRecognizer:self.highlighterPan];
-    self.navigationItem.rightBarButtonItems = @[
-        [[UIBarButtonItem alloc] initWithTitle:@"Aa"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(showSettings:)],
-        [[UIBarButtonItem alloc] initWithTitle:@"Contents"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(showContents)],
-        self.highlighterButton,
-        [[UIBarButtonItem alloc] initWithTitle:@"Go to Page"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(askForPage)],
-        [[UIBarButtonItem alloc] initWithTitle:@"Pages"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(showPages)],
-        [[UIBarButtonItem alloc] initWithTitle:@"Bookmark"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(toggleBookmark)],
-        [[UIBarButtonItem alloc] initWithTitle:@"Notes"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(showNotes)]
-    ];
+    [self buildBar];
 
     [UIMenuController sharedMenuController].menuItems = @[
         [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(highlightSelection:)],
@@ -343,6 +318,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
         [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handlePress:)];
     self.pagerGestures = @[ tap, press ];
     self.opened = YES;
+    [self refreshBarForPage:self.currentPage];
     [self buildForTurn:self.settings.pageTurn];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(saveNow)
@@ -359,7 +335,6 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
-    [self.navigationController setNavigationBarHidden:NO animated:animated];
     [UIScreen mainScreen].brightness = self.originalBrightness;
     [self saveNow];
 }
@@ -379,6 +354,9 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     self.pageLabel.frame =
         CGRectMake((width - 120) / 2, self.view.bounds.size.height - 34, 120, 22);
     [self layOutScrubber];
+    UILabel *left = self.edgeHints.firstObject, *right = self.edgeHints.lastObject;
+    left.frame = CGRectMake(4, self.view.bounds.size.height / 2 - 40, 36, 80);
+    right.frame = CGRectMake(width - 40, self.view.bounds.size.height / 2 - 40, 36, 80);
 }
 
 - (void)showProblem:(NSString *)problem {
@@ -632,6 +610,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     BOOL mostly;
     NSUInteger page = [self mostVisiblePage:&mostly];
     self.ribbonView.hidden = self.pager || !mostly || ![self isBookmarked:page];
+    [self refreshBarForPage:page];
 }
 
 - (void)toggleBookmark {
@@ -999,12 +978,16 @@ static const NSInteger kPinTag = 452;
 }
 
 - (void)toggleBar {
-    [self setBarHidden:!self.navigationController.navigationBarHidden animated:YES];
+    [self setBarHidden:self.bar.shown animated:YES];
 }
 
 /// Shows or hides the top bar; the scrubber comes with it, and the small page label goes.
 - (void)setBarHidden:(BOOL)hidden animated:(BOOL)animated {
-    [self.navigationController setNavigationBarHidden:hidden animated:animated];
+    [self.navigationController setNavigationBarHidden:YES
+                                             animated:animated]; // never the system bar
+    [self.bar setShown:!hidden animated:animated];
+    if (!hidden && self.pager)
+        [self flashEdgeHints];
     self.pageLabel.hidden = !hidden;
     NSTimeInterval duration = animated ? 0.25 : 0;
     if (!hidden)
@@ -1188,6 +1171,96 @@ static const NSInteger kPinTag = 452;
     [self setBrowsingEnabled:YES];
 }
 
+// ---- the top bar ----
+
+- (void)buildBar {
+    CGFloat width = self.view.bounds.size.width;
+    self.bar = [[RDReaderBar alloc] initWithFrame:CGRectMake(24, 12, width - 48, 64)];
+    self.bar.title = self.book.title;
+    [self.bar.backButton addTarget:self
+                            action:@selector(closeBook)
+                  forControlEvents:UIControlEventTouchUpInside];
+    [self.bar addToolWithIcon:[RDLibraryIcons textSettings]
+                        label:@"Settings"
+                       target:self
+                       action:@selector(showSettings:)];
+    [self.bar addToolWithIcon:[RDLibraryIcons contents]
+                        label:@"Contents"
+                       target:self
+                       action:@selector(showContents)];
+    self.highlighterButton = [self.bar addToolWithIcon:[RDLibraryIcons highlighter]
+                                                 label:@"Highlighter"
+                                                target:self
+                                                action:@selector(highlighterTapped:)];
+    [self.bar addToolWithIcon:[RDLibraryIcons goToPage]
+                        label:@"Go to page"
+                       target:self
+                       action:@selector(askForPage)];
+    [self.bar addToolWithIcon:[RDLibraryIcons pages]
+                        label:@"Pages"
+                       target:self
+                       action:@selector(showPages)];
+    self.bookmarkButton = [self.bar addToolWithIcon:[RDLibraryIcons bookmark]
+                                              label:@"Bookmark"
+                                             target:self
+                                             action:@selector(toggleBookmark)];
+    [self.bar addToolWithIcon:[RDLibraryIcons notes]
+                        label:@"Notes"
+                       target:self
+                       action:@selector(showNotes)];
+    NSMutableArray *hints = [NSMutableArray array];
+    for (NSString *arrow in @[ @"‹", @"›" ]) {
+        UILabel *hint = [[UILabel alloc] init];
+        hint.text = arrow;
+        hint.font = [UIFont systemFontOfSize:56 weight:UIFontWeightLight];
+        hint.textAlignment = NSTextAlignmentCenter;
+        hint.alpha = 0;
+        hint.userInteractionEnabled = NO;
+        [self.view addSubview:hint];
+        [hints addObject:hint];
+    }
+    self.edgeHints = hints;
+    [self.view addSubview:self.bar];
+    [self colourBar];
+}
+
+- (void)colourBar {
+    RDReaderTheme *theme = self.settings.theme;
+    UIColor *ink = ColorFromRGB(theme.inkRGB);
+    [self.bar useInk:ink paper:ColorFromRGB(theme.paperRGB)];
+    for (UILabel *hint in self.edgeHints)
+        hint.textColor = ink;
+}
+
+/// "Page 204 of 311" under the title, and a filled ribbon if the page is bookmarked.
+- (void)refreshBarForPage:(NSUInteger)page {
+    self.bar.subtitle = [RDLibraryQuery placeForPage:page of:self.pageSizes.count];
+    BOOL marked = [self isBookmarked:page];
+    [self.bookmarkButton
+        setImage:marked ? [[RDLibraryIcons bookmarkFilled]
+                              imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]
+                        : [RDLibraryIcons bookmark]
+        forState:UIControlStateNormal];
+}
+
+/// The tap zones at the two page edges, made visible for a moment (only where they turn pages).
+- (void)flashEdgeHints {
+    for (UILabel *hint in self.edgeHints) {
+        hint.alpha = 0.5;
+        [UIView animateWithDuration:0.8
+                              delay:1.0
+                            options:0
+                         animations:^{
+                             hint.alpha = 0;
+                         }
+                         completion:nil];
+    }
+}
+
+- (void)closeBook {
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
 // ---- the page scrubber ----
 
 - (void)setUpScrubber {
@@ -1303,7 +1376,7 @@ static const NSInteger kPinTag = 452;
     [self presentViewController:navigation animated:YES completion:nil];
 }
 
-- (void)highlighterTapped:(UIBarButtonItem *)button {
+- (void)highlighterTapped:(UIButton *)button {
     if (self.highlighting) {
         [self stopHighlighting];
         return;
@@ -1320,7 +1393,8 @@ static const NSInteger kPinTag = 452;
                                                 handler:^(UIAlertAction *action) {
                                                     [weakSelf startHighlightingInColor:i];
                                                 }]];
-    sheet.popoverPresentationController.barButtonItem = button;
+    sheet.popoverPresentationController.sourceView = button;
+    sheet.popoverPresentationController.sourceRect = button.bounds;
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -1344,21 +1418,15 @@ static const NSInteger kPinTag = 452;
     [self clearSelection];
     self.highlighterColor = color;
     [self setHighlighterMode:YES];
-    self.highlighterButton.title = @"Highlighter ✓";
-    // The highlight colour, darkened enough to read on the bar.
-    CGFloat r, g, b, a;
-    [[RDTextPageView highlightColor:color] getRed:&r green:&g blue:&b alpha:&a];
-    self.highlighterButton.tintColor = [UIColor colorWithRed:r * 0.7
-                                                       green:g * 0.7
-                                                        blue:b * 0.7
-                                                       alpha:1];
+    // The button fills with the highlight colour, so the bar shows what colour is on.
+    [self.bar setTool:self.highlighterButton
+          activeColor:[[RDTextPageView highlightColor:color] colorWithAlphaComponent:1]];
 }
 
 - (void)stopHighlighting {
     [self clearSelection];
     [self setHighlighterMode:NO];
-    self.highlighterButton.title = @"Highlighter";
-    self.highlighterButton.tintColor = nil;
+    [self.bar setTool:self.highlighterButton activeColor:nil];
 }
 
 /// Dragging over text in highlighter mode: whole words from where the finger went down to where
@@ -1591,7 +1659,7 @@ static const NSInteger kPinTag = 452;
 }
 
 /// The same settings panel as the EPUB reader's, without what a fixed page cannot change.
-- (void)showSettings:(UIBarButtonItem *)button {
+- (void)showSettings:(UIButton *)button {
     __weak typeof(self) weakSelf = self;
     RDSettingsViewController *panel =
         [[RDSettingsViewController alloc] initWithSettings:self.settings
@@ -1602,7 +1670,8 @@ static const NSInteger kPinTag = 452;
     UINavigationController *navigation =
         [[UINavigationController alloc] initWithRootViewController:panel];
     navigation.modalPresentationStyle = UIModalPresentationPopover; // the page changes behind it
-    navigation.popoverPresentationController.barButtonItem = button;
+    navigation.popoverPresentationController.sourceView = button;
+    navigation.popoverPresentationController.sourceRect = button.bounds;
     [self presentViewController:navigation animated:YES completion:nil];
 }
 
@@ -1620,6 +1689,7 @@ static const NSInteger kPinTag = 452;
 /// New ink and paper: every picture is drawn again, the old ones (and any still being drawn) go.
 - (void)themeChanged {
     self.themeEpoch++;
+    [self colourBar];
     [self colourScrubber];
     [self.pictures removeAllObjects];
     [self.pending removeAllObjects];
@@ -1792,6 +1862,7 @@ static const NSInteger kPinTag = 452;
     [self setPagerSwipes:YES]; // a new page starts unzoomed
     self.currentPage = page;
     self.scrubber.page = page;
+    [self refreshBarForPage:page];
     self.currentFraction = 0;
     self.pageLabel.text = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)page + 1,
                                                      (unsigned long)self.pageSizes.count];

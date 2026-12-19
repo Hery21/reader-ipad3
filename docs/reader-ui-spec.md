@@ -281,6 +281,18 @@ as a gap in quotes. Licence: MuPDF is AGPLv3; fine for this personal app; do not
 without offering its source. The libraries are about 9 MB of build output, so keep them out of git and
 rebuild them with the build script.
 
+### 7b. Built: the shared top bar (Dec 20)
+`RDReaderBar` replaces the system navigation bar in both readers: a floating rounded bar in the
+reading theme's paper and ink, a "‹ Library" button, the title over the chapter (EPUB: the contents
+entry the reader is in, `RDLibraryQuery titleForSpineIndex:entries:`) or "Page n of N" (PDF), and
+round icon buttons that shrink when pressed (EPUB: Aa, Contents, Highlighter, Bookmark, Notes; PDF:
+Aa, Contents, Highlighter, Go to page, Pages, Bookmark, Notes). The highlighter button fills with
+the chosen colour while on; the bookmark icon turns red and solid when the page is bookmarked. A tap
+in the middle shows or hides the bar; "‹" and "›" show faintly at the page edges for a moment when it
+appears (where those edges turn pages). The system bar is never shown in the readers now.
+Not yet from the plan: the floating selection menu with colour dots, drag handles, the Aa card, the
+Contents/Notes restyle.
+
 ### 8.6c Built so far (Dec 20)
 - **Look (P1)**: MuPDF drawing, six themes on pages, sheet pages, Aa panel for PDFs.
 - **Text layer, stage 1 (P2)**: each page's text and character boxes are read in the background

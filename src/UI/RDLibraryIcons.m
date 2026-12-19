@@ -97,6 +97,134 @@ static UIImage *ColourIcon(void (^draw)(void)) {
     });
 }
 
++ (UIImage *)back {
+    return Icon(^{
+        UIBezierPath *chevron = [UIBezierPath bezierPath];
+        [chevron moveToPoint:CGPointMake(15, 5)];
+        [chevron addLineToPoint:CGPointMake(8, 12)];
+        [chevron addLineToPoint:CGPointMake(15, 19)];
+        Stroke(chevron);
+    });
+}
+
+/// `text` drawn centred in the 24 pt icon, in the template colour.
+static void DrawGlyph(NSString *text, UIFont *font) {
+    NSDictionary *attributes = @{NSFontAttributeName : font};
+    CGSize size = [text sizeWithAttributes:attributes];
+    [text drawAtPoint:CGPointMake((24 - size.width) / 2, (24 - size.height) / 2)
+        withAttributes:attributes];
+}
+
++ (UIImage *)textSettings {
+    return Icon(^{
+        DrawGlyph(@"Aa", [UIFont fontWithName:@"Georgia-Bold" size:16]);
+    });
+}
+
++ (UIImage *)contents {
+    return Icon(^{
+        for (int line = 0; line < 3; line++) {
+            CGFloat y = 6 + line * 6;
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(3.5, y - 1.5, 3, 3)] fill];
+            UIBezierPath *path = [UIBezierPath bezierPath];
+            [path moveToPoint:CGPointMake(10, y)];
+            [path addLineToPoint:CGPointMake(20, y)];
+            Stroke(path);
+        }
+    });
+}
+
++ (UIImage *)highlighter {
+    return Icon(^{
+        CGContextRef context = UIGraphicsGetCurrentContext();
+        CGContextSaveGState(context);
+        CGContextTranslateCTM(context, 13, 10);
+        CGContextRotateCTM(context, M_PI / 4);
+        // The pen: a body, and a chisel tip.
+        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(-3.5, -8, 7, 11)
+                                          cornerRadius:1.5]);
+        UIBezierPath *tip = [UIBezierPath bezierPath];
+        [tip moveToPoint:CGPointMake(-3.5, 3)];
+        [tip addLineToPoint:CGPointMake(-1.5, 8)];
+        [tip addLineToPoint:CGPointMake(1.5, 8)];
+        [tip addLineToPoint:CGPointMake(3.5, 3)];
+        [tip fill];
+        CGContextRestoreGState(context);
+        UIBezierPath *stroke = [UIBezierPath bezierPath];
+        [stroke moveToPoint:CGPointMake(3, 21)];
+        [stroke addLineToPoint:CGPointMake(13, 21)];
+        Stroke(stroke);
+    });
+}
+
+static UIBezierPath *RibbonPath(void) {
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    [path moveToPoint:CGPointMake(7, 3.5)];
+    [path addLineToPoint:CGPointMake(17, 3.5)];
+    [path addLineToPoint:CGPointMake(17, 20.5)];
+    [path addLineToPoint:CGPointMake(12, 16)];
+    [path addLineToPoint:CGPointMake(7, 20.5)];
+    [path closePath];
+    path.lineJoinStyle = kCGLineJoinRound;
+    return path;
+}
+
++ (UIImage *)bookmark {
+    return Icon(^{
+        Stroke(RibbonPath());
+    });
+}
+
++ (UIImage *)bookmarkFilled {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
+    [[UIColor colorWithRed:0.88 green:0.38 blue:0.31 alpha:1] setFill];
+    [RibbonPath() fill];
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
++ (UIImage *)notes {
+    return Icon(^{
+        UIBezierPath *bubble = [UIBezierPath bezierPath];
+        [bubble appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(3.5, 4.5, 17, 12.5)
+                                                      cornerRadius:3]];
+        Stroke(bubble);
+        UIBezierPath *tail = [UIBezierPath bezierPath];
+        [tail moveToPoint:CGPointMake(8, 17)];
+        [tail addLineToPoint:CGPointMake(8, 21)];
+        [tail addLineToPoint:CGPointMake(12, 17)];
+        Stroke(tail);
+        for (int line = 0; line < 2; line++) {
+            UIBezierPath *text = [UIBezierPath bezierPath];
+            [text moveToPoint:CGPointMake(7.5, 9 + line * 4)];
+            [text addLineToPoint:CGPointMake(16.5, 9 + line * 4)];
+            text.lineWidth = 1.5;
+            text.lineCapStyle = kCGLineCapRound;
+            [text stroke];
+        }
+    });
+}
+
++ (UIImage *)goToPage {
+    return Icon(^{
+        DrawGlyph(@"#", [UIFont boldSystemFontOfSize:19]);
+    });
+}
+
++ (UIImage *)pages {
+    return Icon(^{
+        for (int row = 0; row < 2; row++)
+            for (int column = 0; column < 2; column++) {
+                UIBezierPath *thumbnail = [UIBezierPath
+                    bezierPathWithRoundedRect:CGRectMake(4 + column * 9.5, 3.5 + row * 9.5, 7, 8.5)
+                                 cornerRadius:1.5];
+                thumbnail.lineWidth = 1.8;
+                [thumbnail stroke];
+            }
+    });
+}
+
 + (UIImage *)check {
     return Icon(^{
         UIBezierPath *tick = [UIBezierPath bezierPath];

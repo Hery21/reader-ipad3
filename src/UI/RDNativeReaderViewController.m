@@ -4,12 +4,14 @@
 #import "RDChapterHTML.h"
 #import "RDContentsViewController.h"
 #import "RDEPUBPackage.h"
+#import "RDLibraryIcons.h"
 #import "RDLibraryQuery.h"
 #import "RDLibraryTheme.h"
 #import "RDLocation.h"
 #import "RDNoteCallout.h"
 #import "RDNoteViewController.h"
 #import "RDPageOverlap.h"
+#import "RDReaderBar.h"
 #import "RDReaderSettings.h"
 #import "RDScrollStrip.h"
 #import "RDSettingsViewController.h"
@@ -62,7 +64,10 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic) BOOL highlighting;
 @property (nonatomic, strong) UIPanGestureRecognizer *highlighterPan;
 @property (nonatomic) NSUInteger highlighterColor;
-@property (nonatomic, strong) UIBarButtonItem *highlighterButton;
+@property (nonatomic, strong) RDReaderBar *bar;
+@property (nonatomic, strong) UIButton *highlighterButton;
+@property (nonatomic, strong) UIButton *bookmarkButton;
+@property (nonatomic, strong) NSArray<UILabel *> *edgeHints; // "‹" and "›", shown briefly
 /// Where the reader is: changed only when the reader turns a page, never by a relayout.
 @property (nonatomic, strong) RDLocation *anchor;
 /// Source offset where the page the reader turned to ends, or NSNotFound if the anchor is a single
@@ -175,29 +180,7 @@ static const CGFloat kTurnZone = 0.2;
         [[UIMenuItem alloc] initWithTitle:@"Remove" action:@selector(removeHighlight:)]
     ];
 
-    self.highlighterButton = [[UIBarButtonItem alloc] initWithTitle:@"Highlighter"
-                                                              style:UIBarButtonItemStylePlain
-                                                             target:self
-                                                             action:@selector(highlighterTapped:)];
-    self.navigationItem.rightBarButtonItems = @[
-        [[UIBarButtonItem alloc] initWithTitle:@"Aa"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(showSettings:)],
-        [[UIBarButtonItem alloc] initWithTitle:@"Contents"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(showContents)],
-        self.highlighterButton,
-        [[UIBarButtonItem alloc] initWithTitle:@"Bookmark"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(toggleBookmark)],
-        [[UIBarButtonItem alloc] initWithTitle:@"Notes"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(showAnnotations)]
-    ];
+    [self buildBar];
 
     RDLocation *saved = self.store.position;
     self.anchor = saved && saved.spineIndex < self.package.spine.count
@@ -224,11 +207,14 @@ static const CGFloat kTurnZone = 0.2;
     // The first time the size is known: show the saved place.
     if (self.opened && !self.currentPage)
         [self showAnchorAnimated:NO];
+    CGFloat width = self.view.bounds.size.width, height = self.view.bounds.size.height;
+    UILabel *left = self.edgeHints.firstObject, *right = self.edgeHints.lastObject;
+    left.frame = CGRectMake(4, height / 2 - 40, 36, 80);
+    right.frame = CGRectMake(width - 40, height / 2 - 40, 36, 80);
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
-    [self.navigationController setNavigationBarHidden:NO animated:animated];
     [UIScreen mainScreen].brightness = self.originalBrightness;
     [self saveNow];
 }
@@ -534,6 +520,7 @@ static const CGFloat kTurnZone = 0.2;
           (unsigned long)self.anchor.spineIndex, (unsigned long)page,
           (CACurrentMediaTime() - start) * 1000);
     [self prepareNeighboursOf:self.anchor.spineIndex];
+    [self refreshBar];
 }
 
 - (void)turnForward:(BOOL)forward {
@@ -629,6 +616,7 @@ static const CGFloat kTurnZone = 0.2;
     [self scrollToY:page * self.rowHeight + lineTop - kTopMargin animated:NO];
     [self scrollViewDidScroll:self.scroller]; // in case the offset did not change
     [self prepareNeighboursOf:index];
+    [self refreshBar];
 }
 
 /// Scrolls to content offset `y`, kept within the content and its insets.
@@ -787,6 +775,93 @@ static const CGFloat kTurnZone = 0.2;
         [self scrollerMoved];
 }
 
+// ---- the top bar ----
+
+- (void)buildBar {
+    CGFloat width = self.view.bounds.size.width;
+    self.bar = [[RDReaderBar alloc] initWithFrame:CGRectMake(24, 12, width - 48, 64)];
+    self.bar.title = self.book.title;
+    [self.bar.backButton addTarget:self
+                            action:@selector(closeBook)
+                  forControlEvents:UIControlEventTouchUpInside];
+    [self.bar addToolWithIcon:[RDLibraryIcons textSettings]
+                        label:@"Text settings"
+                       target:self
+                       action:@selector(showSettings:)];
+    [self.bar addToolWithIcon:[RDLibraryIcons contents]
+                        label:@"Contents"
+                       target:self
+                       action:@selector(showContents)];
+    self.highlighterButton = [self.bar addToolWithIcon:[RDLibraryIcons highlighter]
+                                                 label:@"Highlighter"
+                                                target:self
+                                                action:@selector(highlighterTapped:)];
+    self.bookmarkButton = [self.bar addToolWithIcon:[RDLibraryIcons bookmark]
+                                              label:@"Bookmark"
+                                             target:self
+                                             action:@selector(toggleBookmark)];
+    [self.bar addToolWithIcon:[RDLibraryIcons notes]
+                        label:@"Notes"
+                       target:self
+                       action:@selector(showAnnotations)];
+    [self colourBar];
+    [self.view addSubview:self.bar];
+    NSMutableArray *hints = [NSMutableArray array];
+    for (NSString *arrow in @[ @"‹", @"›" ]) {
+        UILabel *hint = [[UILabel alloc] init];
+        hint.text = arrow;
+        hint.font = [UIFont systemFontOfSize:56 weight:UIFontWeightLight];
+        hint.textAlignment = NSTextAlignmentCenter;
+        hint.alpha = 0;
+        hint.userInteractionEnabled = NO;
+        [self.view addSubview:hint];
+        [hints addObject:hint];
+    }
+    self.edgeHints = hints;
+}
+
+- (void)colourBar {
+    RDReaderTheme *theme = self.settings.theme;
+    UIColor *ink = [RDLibraryTheme colorFromHex:theme.inkRGB];
+    [self.bar useInk:ink paper:[RDLibraryTheme colorFromHex:theme.paperRGB]];
+    for (UILabel *hint in self.edgeHints)
+        hint.textColor = ink;
+}
+
+/// The chapter under the title, and whether this page is bookmarked.
+- (void)refreshBar {
+    self.bar.subtitle = [RDLibraryQuery titleForSpineIndex:self.anchor.spineIndex
+                                                   entries:self.package.toc];
+    RDTextPageView *page = [self bookmarkPage];
+    BOOL marked = page && [self bookmarksOnPage:page].count > 0;
+    [self.bookmarkButton
+        setImage:marked ? [[RDLibraryIcons bookmarkFilled]
+                              imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]
+                        : [RDLibraryIcons bookmark]
+        forState:UIControlStateNormal];
+}
+
+- (void)setBarShown:(BOOL)shown {
+    [self.bar setShown:shown animated:YES];
+    if (!shown)
+        return;
+    // The tap zones at the two edges, made visible for a moment.
+    for (UILabel *hint in self.edgeHints) {
+        hint.alpha = 0.5;
+        [UIView animateWithDuration:0.8
+                              delay:1.0
+                            options:0
+                         animations:^{
+                             hint.alpha = 0;
+                         }
+                         completion:nil];
+    }
+}
+
+- (void)closeBook {
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
 // ---- taps, contents, rotation ----
 
 - (void)handleTap:(UITapGestureRecognizer *)tap {
@@ -818,9 +893,7 @@ static const CGFloat kTurnZone = 0.2;
     else if (x > width * (1 - kTurnZone))
         [self turnForward:YES];
     else if (!self.highlighting) // the bar stays while highlighting: its button stops it
-        [self.navigationController
-            setNavigationBarHidden:!self.navigationController.navigationBarHidden
-                          animated:YES];
+        [self setBarShown:!self.bar.shown];
 }
 
 // ---- selecting text ----
@@ -897,7 +970,7 @@ static NSArray *HighlightColorNames(void) {
 }
 
 /// Off: pick a colour, then highlighting starts in it. On: stops.
-- (void)highlighterTapped:(UIBarButtonItem *)button {
+- (void)highlighterTapped:(UIButton *)button {
     if (self.highlighting) {
         [self stopHighlighting];
         return;
@@ -914,7 +987,8 @@ static NSArray *HighlightColorNames(void) {
                                                 handler:^(UIAlertAction *action) {
                                                     [weakSelf startHighlightingInColor:i];
                                                 }]];
-    sheet.popoverPresentationController.barButtonItem = button;
+    sheet.popoverPresentationController.sourceView = button;
+    sheet.popoverPresentationController.sourceRect = button.bounds;
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -924,21 +998,15 @@ static NSArray *HighlightColorNames(void) {
     self.highlighterColor = color;
     self.highlighterPan.enabled = YES;
     [self setPageTurningEnabled:NO];
-    self.highlighterButton.title = @"Highlighter ✓";
-    // The highlight colour, darkened enough to read on the bar.
-    CGFloat r, g, b, a;
-    [[RDTextPageView highlightColor:color] getRed:&r green:&g blue:&b alpha:&a];
-    self.highlighterButton.tintColor = [UIColor colorWithRed:r * 0.7
-                                                       green:g * 0.7
-                                                        blue:b * 0.7
-                                                       alpha:1];
+    // The button fills with the highlight colour, so the bar shows what colour is on.
+    [self.bar setTool:self.highlighterButton
+          activeColor:[[RDTextPageView highlightColor:color] colorWithAlphaComponent:1]];
 }
 
 - (void)stopHighlighting {
     self.highlighting = NO;
     self.highlighterPan.enabled = NO;
-    self.highlighterButton.title = @"Highlighter";
-    self.highlighterButton.tintColor = nil;
+    [self.bar setTool:self.highlighterButton activeColor:nil];
     [self clearSelection];
 }
 
@@ -1138,6 +1206,7 @@ static NSArray *HighlightColorNames(void) {
 }
 
 - (void)highlightsChanged {
+    [self refreshBar];
     NSError *error = nil;
     if (![self.store save:&error])
         NSLog(@"RD could not save annotations: %@", error);
@@ -1206,7 +1275,7 @@ static NSArray *HighlightColorNames(void) {
     if (location.spineIndex >= self.package.spine.count)
         return;
     if (!self.highlighting) // its off button lives on the bar
-        [self.navigationController setNavigationBarHidden:YES animated:YES];
+        [self setBarShown:NO];
     self.anchor = location;
     [self showAnchorAnimated:NO];
     [self saveNow];
@@ -1243,7 +1312,7 @@ static NSArray *HighlightColorNames(void) {
     [self presentViewController:navigation animated:YES completion:nil];
 }
 
-- (void)showSettings:(UIBarButtonItem *)button {
+- (void)showSettings:(UIButton *)button {
     __weak typeof(self) weakSelf = self;
     RDSettingsViewController *settings =
         [[RDSettingsViewController alloc] initWithSettings:self.settings
@@ -1254,7 +1323,8 @@ static NSArray *HighlightColorNames(void) {
         [[UINavigationController alloc] initWithRootViewController:settings];
     // A popover, so the page can be seen changing behind it.
     navigation.modalPresentationStyle = UIModalPresentationPopover;
-    navigation.popoverPresentationController.barButtonItem = button;
+    navigation.popoverPresentationController.sourceView = button;
+    navigation.popoverPresentationController.sourceRect = button.bounds;
     [self presentViewController:navigation animated:YES completion:nil];
 }
 
@@ -1262,6 +1332,7 @@ static NSArray *HighlightColorNames(void) {
     BOOL relayout = ![settings.layoutKey isEqualToString:self.settings.layoutKey];
     BOOL newTurn = settings.pageTurn != self.settings.pageTurn;
     self.settings = settings;
+    [self colourBar];
     [[NSUserDefaults standardUserDefaults] setObject:settings.dictionaryRepresentation
                                               forKey:kSettingsKey];
     if (newTurn) {
@@ -1282,7 +1353,7 @@ static NSArray *HighlightColorNames(void) {
 
 - (void)goToEntry:(RDEPUBTOCEntry *)entry {
     if (!self.highlighting) // its off button lives on the bar
-        [self.navigationController setNavigationBarHidden:YES animated:YES];
+        [self setBarShown:NO];
     if (entry.spineIndex == NSNotFound || entry.spineIndex >= self.package.spine.count)
         return;
     NSUInteger offset = 0;
@@ -1323,6 +1394,7 @@ static NSArray *HighlightColorNames(void) {
 - (void)saveNow {
     if (!self.opened)
         return;
+    [self refreshBar];
     self.store.position = self.anchor;
     NSError *error = nil;
     if (![self.store save:&error])
