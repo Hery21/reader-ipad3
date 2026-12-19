@@ -72,3 +72,12 @@ RDTest(xmlToleratesADoctypeAndCommonHTMLEntities) {
     RDAssertTrue(root != nil);
     RDAssertEqualObjects(@"a b — c…", [[[root firstChildNamed:@"body"] firstChildNamed:@"p"] text]);
 }
+
+RDTest(xmlContentKeepsTextAndElementsInDocumentOrder) {
+    RDXMLElement *root = [RDXMLElement parseData:Bytes(@"<p>one <b>two</b> three</p>") error:NULL];
+    NSArray *content = root.content;
+    RDAssertEqualInt(3, content.count);
+    RDAssertEqualObjects(@"one ", [content objectAtIndex:0]);
+    RDAssertEqualObjects(@"b", [(RDXMLElement *)[content objectAtIndex:1] name]);
+    RDAssertEqualObjects(@" three", [content objectAtIndex:2]);
+}

@@ -18,6 +18,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSString *name;
 @property (nonatomic, readonly) NSDictionary<NSString *, NSString *> *attributes;
 @property (nonatomic, readonly) NSArray<RDXMLElement *> *children;
+/// Text (NSString) and child elements (RDXMLElement), in document order.
+@property (nonatomic, readonly) NSArray *content;
 
 /// This element's own text, without its children's.
 @property (nonatomic, readonly) NSString *text;

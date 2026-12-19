@@ -156,6 +156,10 @@ static NSData *WithNumericEntities(NSData *data) {
         [_content addObject:text];
 }
 
+- (NSArray *)content {
+    return [NSArray arrayWithArray:_content];
+}
+
 - (NSArray *)children {
     NSMutableArray *children = [NSMutableArray array];
     for (id item in _content)
