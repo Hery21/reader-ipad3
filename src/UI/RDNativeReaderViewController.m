@@ -14,6 +14,7 @@
 #import "RDReaderBar.h"
 #import "RDReaderSettings.h"
 #import "RDScrollStrip.h"
+#import "RDSelectionMenu.h"
 #import "RDSettingsViewController.h"
 #import "RDTextPageView.h"
 #import "RDZipArchive.h"
@@ -65,6 +66,9 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic, strong) UIPanGestureRecognizer *highlighterPan;
 @property (nonatomic) NSUInteger highlighterColor;
 @property (nonatomic, strong) RDReaderBar *bar;
+/// The floating menu over a selection or highlight, and the colour a plain Highlight uses.
+@property (nonatomic, weak) RDSelectionMenu *menu;
+@property (nonatomic) NSUInteger lastColor;
 @property (nonatomic, strong) UIButton *highlighterButton;
 @property (nonatomic, strong) UIButton *bookmarkButton;
 @property (nonatomic, strong) NSArray<UILabel *> *edgeHints; // "‹" and "›", shown briefly
@@ -172,13 +176,9 @@ static const CGFloat kTurnZone = 0.2;
     self.highlighterPan.delegate = self;
     self.ownGestures = @[ tap, press, self.highlighterPan ];
     [self buildPager];
-    [UIMenuController sharedMenuController].menuItems = @[
-        [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(highlightSelection:)],
-        [[UIMenuItem alloc] initWithTitle:@"Colour" action:@selector(chooseColour:)],
-        [[UIMenuItem alloc] initWithTitle:@"Note" action:@selector(editNote:)],
-        [[UIMenuItem alloc] initWithTitle:@"Define" action:@selector(defineSelection:)],
-        [[UIMenuItem alloc] initWithTitle:@"Remove" action:@selector(removeHighlight:)]
-    ];
+    NSInteger colour =
+        [[NSUserDefaults standardUserDefaults] integerForKey:@"RDLastHighlightColor"];
+    self.lastColor = colour >= 0 && colour < 5 ? (NSUInteger)colour : 0;
 
     [self buildBar];
 
@@ -635,6 +635,7 @@ static const CGFloat kTurnZone = 0.2;
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    [self.menu dismiss]; // it points at a spot that is moving
     if (scrollView != self.scroller || !self.strip || self.adjustingStrip)
         return;
     self.adjustingStrip = YES; // moving the offset below scrolls again
@@ -948,10 +949,7 @@ static const CGFloat kTurnZone = 0.2;
     CGRect box = [page rectForCharacterRange:NSMakeRange(start, end - start)];
     if (CGRectIsNull(box))
         return;
-    [self becomeFirstResponder];
-    UIMenuController *menu = [UIMenuController sharedMenuController];
-    [menu setTargetRect:box inView:page];
-    [menu setMenuVisible:YES animated:YES];
+    [self showSelectionMenuAt:[page convertRect:box toView:self.view]];
 }
 
 - (void)clearSelection {
@@ -959,7 +957,7 @@ static const CGFloat kTurnZone = 0.2;
     self.touchedPage.selection = NSMakeRange(0, 0); // may have scrolled off
 
     self.menuHighlight = nil;
-    [[UIMenuController sharedMenuController] setMenuVisible:NO animated:YES];
+    [self.menu dismiss];
     [self setPageTurningEnabled:!self.highlighting];
 }
 
@@ -1054,22 +1052,6 @@ static NSArray *HighlightColorNames(void) {
     return [page.chapter.flow.string substringWithRange:page.selection];
 }
 
-- (BOOL)canBecomeFirstResponder {
-    return YES;
-}
-
-- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
-    BOOL selected = self.currentPage.selection.length > 0;
-    if (action == @selector(copy:) || action == @selector(highlightSelection:) ||
-        action == @selector(defineSelection:))
-        return selected;
-    if (action == @selector(removeHighlight:) || action == @selector(chooseColour:))
-        return self.menuHighlight != nil;
-    if (action == @selector(editNote:))
-        return selected || self.menuHighlight != nil;
-    return NO;
-}
-
 - (void)copy:(id)sender {
     [UIPasteboard generalPasteboard].string = self.selectedText;
     [self clearSelection];
@@ -1100,7 +1082,7 @@ static NSArray *HighlightColorNames(void) {
 }
 
 - (void)highlightSelection:(id)sender {
-    [self addHighlightFromSelectionInColor:0];
+    [self addHighlightFromSelectionInColor:self.lastColor];
     [self highlightsChanged];
 }
 
@@ -1108,7 +1090,7 @@ static NSArray *HighlightColorNames(void) {
     RDHighlight *highlight = self.menuHighlight;
     if (!highlight) {
         // Writing a note on a selection highlights it first.
-        highlight = [self addHighlightFromSelectionInColor:0];
+        highlight = [self addHighlightFromSelectionInColor:self.lastColor];
         [self highlightsChanged];
     }
     [self clearSelection];
@@ -1173,31 +1155,56 @@ static NSArray *HighlightColorNames(void) {
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
-- (void)chooseColour:(id)sender {
-    RDHighlight *highlight = self.menuHighlight;
-    RDTextPageView *page = self.currentPage;
-    [self clearSelection];
-    UIAlertController *sheet =
-        [UIAlertController alertControllerWithTitle:nil
-                                            message:nil
-                                     preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
-    NSArray *names = HighlightColorNames();
-    for (NSUInteger i = 0; i < names.count; i++) {
-        NSString *title =
-            i == highlight.colorIndex ? [names[i] stringByAppendingString:@" ✓"] : names[i];
-        [sheet addAction:[UIAlertAction
-                             actionWithTitle:title
-                                       style:UIAlertActionStyleDefault
-                                     handler:^(UIAlertAction *action) {
-                                         [weakSelf.store setColorIndex:i
-                                             forHighlightWithIdentifier:highlight.identifier];
-                                         [weakSelf highlightsChanged];
-                                     }]];
+/// The menu's words: Copy of a highlight copies its quote, of a selection the selected text.
+- (void)menuItem:(NSString *)item {
+    if ([item isEqualToString:@"Highlight"])
+        [self highlightSelection:nil];
+    else if ([item isEqualToString:@"Note"])
+        [self editNote:nil];
+    else if ([item isEqualToString:@"Define"])
+        [self defineSelection:nil];
+    else if ([item isEqualToString:@"Remove"])
+        [self removeHighlight:nil];
+    else if ([item isEqualToString:@"Copy"]) {
+        if (self.menuHighlight) {
+            [UIPasteboard generalPasteboard].string = self.menuHighlight.quote;
+            [self clearSelection];
+        } else {
+            [self copy:nil];
+        }
     }
-    sheet.popoverPresentationController.sourceView = page;
-    sheet.popoverPresentationController.sourceRect = [page rectForHighlight:highlight];
-    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+/// A colour dot: on a selection it highlights in that colour (and is the colour from then on); on a
+/// highlight it changes its colour.
+- (void)menuColour:(NSUInteger)colour {
+    self.lastColor = colour;
+    [[NSUserDefaults standardUserDefaults] setInteger:(NSInteger)colour
+                                               forKey:@"RDLastHighlightColor"];
+    if (self.menuHighlight)
+        [self.store setColorIndex:colour forHighlightWithIdentifier:self.menuHighlight.identifier];
+    else
+        [self addHighlightFromSelectionInColor:colour];
+    [self highlightsChanged];
+}
+
+/// Opens the menu over `anchor` (in the reader's view): for a highlight that was tapped, its own
+/// words; for a selection, the words that act on it.
+- (void)showSelectionMenuAt:(CGRect)anchor {
+    [self.menu dismiss];
+    RDHighlight *tapped = self.menuHighlight;
+    __weak typeof(self) weakSelf = self;
+    self.menu = [RDSelectionMenu showInView:self.view
+        anchor:anchor
+        items:tapped ? @[ @"Note", @"Copy", @"Remove" ]
+                     : @[ @"Highlight", @"Note", @"Define", @"Copy" ]
+        activeColour:tapped ? tapped.colorIndex : NSNotFound
+        onItem:^(NSString *item) {
+            [weakSelf menuItem:item];
+        }
+        onColour:^(NSUInteger colour) {
+            [weakSelf menuColour:colour];
+        }];
 }
 
 - (void)removeHighlight:(id)sender {
@@ -1371,6 +1378,7 @@ static NSArray *HighlightColorNames(void) {
        withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
     [self.callout dismiss];
+    [self.menu dismiss];
     [coordinator
         animateAlongsideTransition:nil
                         completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {

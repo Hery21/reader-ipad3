@@ -290,8 +290,14 @@ Aa, Contents, Highlighter, Go to page, Pages, Bookmark, Notes). The highlighter 
 the chosen colour while on; the bookmark icon turns red and solid when the page is bookmarked. A tap
 in the middle shows or hides the bar; "‹" and "›" show faintly at the page edges for a moment when it
 appears (where those edges turn pages). The system bar is never shown in the readers now.
-Not yet from the plan: the floating selection menu with colour dots, drag handles, the Aa card, the
-Contents/Notes restyle.
+### 7c. Built: the floating selection menu (Dec 20)
+`RDSelectionMenu` replaces the system menu in both readers: a dark rounded bar above the selection
+(below if there is no room) with a pointer. On a new selection: Highlight | Note | Define | Copy and
+five colour dots; a dot highlights in that colour and becomes the colour Highlight uses from then on
+(remembered). On a tapped highlight: Note | Copy | Remove and the dots (its colour ringed; a dot
+changes it). There is no "Colour" word any more. It closes on any tap elsewhere, on scrolling and on
+rotation. EPUB highlight bands have rounded corners now (the PDF's already had).
+Not yet from the plan: drag handles, the Aa card, the Contents/Notes restyle.
 
 ### 8.6c Built so far (Dec 20)
 - **Look (P1)**: MuPDF drawing, six themes on pages, sheet pages, Aa panel for PDFs.

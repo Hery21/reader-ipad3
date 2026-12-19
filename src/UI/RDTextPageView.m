@@ -210,14 +210,16 @@ static UIColor *HighlightColor(NSUInteger index) {
         [HighlightColor(highlight.colorIndex) setFill];
         [self enumerateRectsForCharacterRange:[self rangeOfHighlight:highlight]
                                    usingBlock:^(CGRect box) {
-                                       UIRectFillUsingBlendMode(box, kCGBlendModeNormal);
+                                       [[UIBezierPath bezierPathWithRoundedRect:box
+                                                                   cornerRadius:3] fill];
                                    }];
     }
     if (self.selection.length) {
         [self.selectionColor ?: [UIColor colorWithRed:0.25 green:0.5 blue:1 alpha:0.3] setFill];
         [self enumerateRectsForCharacterRange:self.selection
                                    usingBlock:^(CGRect box) {
-                                       UIRectFillUsingBlendMode(box, kCGBlendModeNormal);
+                                       [[UIBezierPath bezierPathWithRoundedRect:box
+                                                                   cornerRadius:3] fill];
                                    }];
     }
     NSLayoutManager *layoutManager = self.chapter.layoutManager;
