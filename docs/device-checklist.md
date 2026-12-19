@@ -55,6 +55,8 @@ fetches any crash.
 - ✓ Text pages sharpen to retina a moment after appearing; image-heavy pages stay 1x.
 - ☐ Turn (top bar) → Curl / Slide: one page at a time, swipe or edge tap; pinch zoom on a page;
   hold to pin, ribbons and pins show; Notes, Pages and Go to Page jump; rotate keeps the page;
+  Zoomed in, dragging pans the page (does not turn it) and the visible part sharpens when you
+  stop; zoom back out and swiping turns again.
   Scroll brings the column back at the same page. The choice is shared with EPUB's Aa.
 - ✓ Bookmark adds a ribbon; Pages shows thumbnails (current page outlined, bookmarks marked); tap
   jumps.

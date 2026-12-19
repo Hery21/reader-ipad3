@@ -12,6 +12,7 @@
 static const CGFloat kPageSpacing = 12;
 static NSString *const kSettingsKey = @"RDReaderSettings"; // shared with the EPUB reader
 static const CGFloat kTurnZone = 0.2;
+static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a page
 
 /// One page of a PDF on its own, fitted to the screen, pinch to zoom: what the pager turns.
 @interface RDPDFPageController : UIViewController <UIScrollViewDelegate>
@@ -19,6 +20,12 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic) CGSize pageSize; // in PDF points
 @property (nonatomic, strong) UIScrollView *zoomer;
 @property (nonatomic, strong) UIImageView *paper;
+/// Told when the page is zoomed in or out (YES = zoomed in), when zooming starts, and when zooming
+/// or scrolling has come to rest.
+@property (nonatomic, copy) void (^zoomChanged)(RDPDFPageController *, BOOL);
+@property (nonatomic, copy) void (^settled)(RDPDFPageController *);
+/// Bumped to throw away a sharp piece still being drawn.
+@property (nonatomic) NSUInteger detailGeneration;
 @end
 
 @implementation RDPDFPageController
@@ -66,6 +73,34 @@ static const CGFloat kTurnZone = 0.2;
     CGSize bounds = scrollView.bounds.size, content = scrollView.contentSize;
     self.paper.center =
         CGPointMake(MAX(bounds.width, content.width) / 2, MAX(bounds.height, content.height) / 2);
+    if (self.zoomChanged)
+        self.zoomChanged(self, scrollView.zoomScale > 1.01);
+}
+
+- (void)removeDetail {
+    self.detailGeneration++;
+    [[self.paper viewWithTag:kDetailTag] removeFromSuperview];
+}
+
+- (void)scrollViewWillBeginZooming:(UIScrollView *)scrollView withView:(UIView *)view {
+    [self removeDetail];
+}
+
+- (void)scrollViewDidEndZooming:(UIScrollView *)scrollView
+                       withView:(UIView *)view
+                        atScale:(CGFloat)scale {
+    if (self.settled)
+        self.settled(self);
+}
+
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
+    if (self.settled)
+        self.settled(self);
+}
+
+- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
+    if (!decelerate && self.settled)
+        self.settled(self);
 }
 
 @end
@@ -663,8 +698,6 @@ static const NSInteger kPinTag = 452;
 
 // ---- sharp pieces when zoomed in ----
 
-static const NSInteger kDetailTag = 453;
-
 - (void)removeDetails {
     self.detailGeneration++;
     for (UIView *view in self.pageViews.allValues)
@@ -855,6 +888,15 @@ static const NSInteger kDetailTag = 453;
     controller.page = page;
     NSArray *size = self.pageSizes[page];
     controller.pageSize = CGSizeMake([size[0] doubleValue], [size[1] doubleValue]);
+    __weak typeof(self) weakSelf = self;
+    // While the page is zoomed in a drag moves the page, not the pager.
+    controller.zoomChanged = ^(RDPDFPageController *zoomed, BOOL isZoomed) {
+        if (zoomed.page == weakSelf.currentPage)
+            [weakSelf setPagerSwipes:!isZoomed];
+    };
+    controller.settled = ^(RDPDFPageController *settled) {
+        [weakSelf drawPagedDetail:settled];
+    };
     controller.view.frame = self.view.bounds;
     [controller.view layoutIfNeeded];
     controller.paper.frame = [RDPDFPageController fit:controller.pageSize in:self.view.bounds.size];
@@ -877,7 +919,51 @@ static const NSInteger kDetailTag = 453;
     [self pagedMovedTo:page];
 }
 
+- (void)setPagerSwipes:(BOOL)on {
+    for (UIGestureRecognizer *recognizer in self.pager.gestureRecognizers)
+        if (![recognizer isKindOfClass:[UITapGestureRecognizer class]])
+            recognizer.enabled = on;
+    for (UIView *view in self.pager.view.subviews) // the sliding pager's own scroll view
+        if ([view isKindOfClass:[UIScrollView class]])
+            [(UIScrollView *)view setScrollEnabled:on];
+}
+
+/// The visible part of a zoomed-in page, drawn again at the zoom's sharpness over the page, as in
+/// the column.
+- (void)drawPagedDetail:(RDPDFPageController *)controller {
+    CGFloat zoom = controller.zoomer.zoomScale;
+    if (zoom < 1.05) {
+        [controller removeDetail];
+        return;
+    }
+    CGSize size = controller.paper.bounds.size;
+    CGRect region =
+        CGRectIntegral(CGRectIntersection([controller.zoomer convertRect:controller.zoomer.bounds
+                                                                  toView:controller.paper],
+                                          CGRectMake(0, 0, size.width, size.height)));
+    if (CGRectIsEmpty(region))
+        return;
+    NSUInteger generation = ++controller.detailGeneration, page = controller.page;
+    CGFloat scale = zoom * [UIScreen mainScreen].scale;
+    CGPDFDocumentRef document = CGPDFDocumentRetain(self.document);
+    dispatch_async(self.renderQueue, ^{
+        UIImage *piece =
+            RDRenderPDFPageRegion(CGPDFDocumentGetPage(document, page + 1), size, region, scale);
+        CGPDFDocumentRelease(document);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (generation != controller.detailGeneration)
+                return; // zoomed or scrolled again since
+            [[controller.paper viewWithTag:kDetailTag] removeFromSuperview];
+            UIImageView *detail = [[UIImageView alloc] initWithImage:piece];
+            detail.frame = region;
+            detail.tag = kDetailTag;
+            [controller.paper insertSubview:detail atIndex:0]; // under the pins and the ribbon
+        });
+    });
+}
+
 - (void)pagedMovedTo:(NSUInteger)page {
+    [self setPagerSwipes:YES]; // a new page starts unzoomed
     self.currentPage = page;
     self.currentFraction = 0;
     self.pageLabel.text = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)page + 1,

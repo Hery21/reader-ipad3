@@ -96,8 +96,9 @@ the native reader follows in `kybook-reader-architecture.md`.
 - Zoomed in, the visible piece of each page is drawn again at the zoom's sharpness over the page
   (`RDRenderPDFPageRegion`, ~one screen of pixels), dropped when zooming again (generation number).
 - Curl / Slide (Turn button): a `UIPageViewController` of `RDPDFPageController`s, each a zoomable
-  page fitted to the screen; drawn 1x then 2x if cheap, the pages either side drawn ahead. No sharp
-  zoom pieces here (2x only), and when zoomed in the curl's swipe may compete with panning.
+  page fitted to the screen; drawn 1x then 2x if cheap, the pages either side drawn ahead. Zoomed
+  in, the pager's swipes are switched off (`setPagerSwipes:`) and the visible part is drawn sharp
+  over the page (`drawPagedDetail:`), as in the column.
 - Place: page + thousandths down it (`RDLocation`). Bookmarks: `(page, 0)`. Pins: x, y in 0...1.
 - Thumbnails (`RDPDFPagesViewController`) are drawn on the reader's queue (never two threads on
   one PDF), only if still on screen when their turn comes.
