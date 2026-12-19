@@ -205,3 +205,24 @@ RDTest(textFlowReadsEveryChapterOfTheRealBooks) {
                -[start timeIntervalSinceNow] * 1000);
     }
 }
+
+RDTest(textFlowFindsTheWordAtAnIndex) {
+    RDTextFlow *flow = Flow(@"<p>It’s a well-known fact, 42 times.</p>");
+    NSString *s = flow.string;
+    RDAssertEqualObjects(@"It’s", [s substringWithRange:[flow wordRangeAtIndex:1]]);
+    RDAssertEqualObjects(@"well-known", [s substringWithRange:[flow wordRangeAtIndex:9]]);
+    RDAssertEqualObjects(@"fact", [s substringWithRange:[flow wordRangeAtIndex:19]]);
+    RDAssertEqualObjects(@"42", [s substringWithRange:[flow wordRangeAtIndex:24]]);
+    // Not on a word: just that character.
+    RDAssertEqualInt(1, [flow wordRangeAtIndex:4].length);     // the space after It's
+    RDAssertEqualInt(22, [flow wordRangeAtIndex:22].location); // the comma
+    RDAssertEqualInt(1, [flow wordRangeAtIndex:22].length);
+    // A hyphen or apostrophe at the very start or end is not inside a word.
+    RDTextFlow *edges = Flow(@"<p>-ab'</p>");
+    RDAssertEqualInt(1, [edges wordRangeAtIndex:0].length);
+    RDAssertEqualObjects(@"ab", [edges.string substringWithRange:[edges wordRangeAtIndex:1]]);
+    RDAssertEqualInt(1, [edges wordRangeAtIndex:3].length);
+    // Past the end: an empty range at the end.
+    RDAssertEqualInt(s.length, [flow wordRangeAtIndex:999].location);
+    RDAssertEqualInt(0, [flow wordRangeAtIndex:999].length);
+}

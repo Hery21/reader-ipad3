@@ -81,6 +81,10 @@ typedef NS_ENUM(NSUInteger, RDTextBlock) {
 /// character shown; an offset past the end maps to the end of the string.
 - (NSUInteger)indexAtSourceOffset:(NSUInteger)offset;
 
+/// The word around `index` (letters and digits, with an apostrophe or hyphen inside a word kept),
+/// or just that character if it is not part of a word. Past the end: an empty range at the end.
+- (NSRange)wordRangeAtIndex:(NSUInteger)index;
+
 @end
 
 NS_ASSUME_NONNULL_END
