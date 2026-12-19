@@ -39,6 +39,9 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic, strong) NSMutableArray<RDTextChapter *> *stripChapters;
 @property (nonatomic, strong) NSMutableDictionary *scrollPages; // "chapter:page" -> RDTextPageView
 @property (nonatomic) BOOL adjustingStrip;
+/// In the scroll: one fixed ribbon in the corner, shown while most of a bookmarked page is on
+/// screen (a ribbon on each page would float mid-screen).
+@property (nonatomic, strong) UIImageView *ribbonView;
 /// In the scroll, where several pages show: the page the last touch went down on.
 @property (nonatomic, strong) RDTextPageView *touchedPage;
 @property (nonatomic) CGFloat originalBrightness;
@@ -355,6 +358,8 @@ static const CGFloat kTurnZone = 0.2;
     }
     [self.scroller removeFromSuperview];
     self.scroller = nil;
+    [self.ribbonView removeFromSuperview];
+    self.ribbonView = nil;
     self.strip = nil;
     self.stripChapters = nil;
     self.scrollPages = nil;
@@ -539,6 +544,11 @@ static const CGFloat kTurnZone = 0.2;
     self.scroller.delegate = self;
     self.scrollPages = [NSMutableDictionary dictionary];
     [self.view insertSubview:self.scroller atIndex:0];
+    self.ribbonView = [[UIImageView alloc] initWithImage:[RDTextPageView ribbonImage]];
+    self.ribbonView.frame = CGRectMake(self.view.bounds.size.width - 72, 0, 40, 60);
+    self.ribbonView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    self.ribbonView.hidden = YES;
+    [self.view insertSubview:self.ribbonView aboveSubview:self.scroller];
     for (UIGestureRecognizer *recognizer in self.ownGestures)
         [self.scroller addGestureRecognizer:recognizer];
     if (self.highlighting)
@@ -684,6 +694,7 @@ static const CGFloat kTurnZone = 0.2;
                               textOrigin:CGPointMake(self.settings.margin, 0)
                                   footer:@""];
             view.autoresizingMask = UIViewAutoresizingNone;
+            view.bookmarked = NO; // the scroll shows one ribbon of its own
             [self.scroller addSubview:view];
         }
         shown[key] = view;
@@ -692,6 +703,27 @@ static const CGFloat kTurnZone = 0.2;
         if (!shown[key])
             [self.scrollPages[key] removeFromSuperview];
     self.scrollPages = shown;
+    [self updateScrollRibbon];
+}
+
+/// The page most of the text area shows: the rows are as tall as it, so it is the one the middle of
+/// the text area is on. Nil outside the scroll.
+- (RDTextPageView *)dominantScrollPage {
+    CGFloat middle = self.scroller.contentOffset.y + kTopMargin + self.rowHeight / 2;
+    for (RDTextPageView *page in self.scrollPages.allValues)
+        if (middle >= CGRectGetMinY(page.frame) && middle < CGRectGetMaxY(page.frame))
+            return page;
+    return nil;
+}
+
+/// The page Bookmark acts on.
+- (RDTextPageView *)bookmarkPage {
+    return self.scroller ? self.dominantScrollPage : self.currentPage;
+}
+
+- (void)updateScrollRibbon {
+    RDTextPageView *page = self.dominantScrollPage;
+    self.ribbonView.hidden = !(page && [self bookmarksOnPage:page].count > 0);
 }
 
 /// The scroll came to rest: the character on the reading line becomes the anchor.
@@ -1065,8 +1097,9 @@ static NSArray *HighlightColorNames(void) {
     NSArray *pages = self.scroller ? self.scrollPages.allValues : (current ? @[ current ] : @[]);
     for (RDTextPageView *page in pages) {
         page.highlights = [self.store highlightsInSpine:page.chapterIndex];
-        page.bookmarked = [self bookmarksOnPage:page].count > 0;
+        page.bookmarked = !self.scroller && [self bookmarksOnPage:page].count > 0;
     }
+    [self updateScrollRibbon];
     [self clearSelection];
 }
 
@@ -1082,7 +1115,7 @@ static NSArray *HighlightColorNames(void) {
 
 /// Marks the page, or unmarks it if it is marked.
 - (void)toggleBookmark {
-    RDTextPageView *page = self.currentPage;
+    RDTextPageView *page = self.bookmarkPage;
     if (!page)
         return;
     NSArray *marks = [self bookmarksOnPage:page];

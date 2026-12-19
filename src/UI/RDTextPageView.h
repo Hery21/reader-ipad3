@@ -21,6 +21,8 @@
 @property (nonatomic) BOOL bookmarked;
 /// The selection's colour; nil for the usual blue (the highlighter shows its own colour).
 @property (nonatomic, strong) UIColor *selectionColor;
+/// The red bookmark ribbon (40 x 60 points), for the readers to show.
++ (UIImage *)ribbonImage;
 /// Highlight colour `index` (0...4: yellow, green, blue, pink, orange) as drawn on the page.
 + (UIColor *)highlightColor:(NSUInteger)index;
 /// This chapter's highlights; those on this page are drawn behind the text.

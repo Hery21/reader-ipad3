@@ -40,17 +40,27 @@
     [self setNeedsDisplay];
 }
 
++ (UIImage *)ribbonImage {
+    static UIImage *image = nil;
+    if (!image) {
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(40, 60), NO, 0);
+        UIBezierPath *path = [UIBezierPath bezierPath];
+        [path moveToPoint:CGPointMake(0, 0)];
+        [path addLineToPoint:CGPointMake(40, 0)];
+        [path addLineToPoint:CGPointMake(40, 60)];
+        [path addLineToPoint:CGPointMake(20, 48)];
+        [path addLineToPoint:CGPointMake(0, 60)];
+        [path closePath];
+        [[UIColor colorWithRed:0.85 green:0.25 blue:0.25 alpha:1] setFill];
+        [path fill];
+        image = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+    }
+    return image;
+}
+
 - (void)drawRibbon {
-    CGFloat x = self.bounds.size.width - 72, width = 40, height = 60;
-    UIBezierPath *ribbon = [UIBezierPath bezierPath];
-    [ribbon moveToPoint:CGPointMake(x, 0)];
-    [ribbon addLineToPoint:CGPointMake(x + width, 0)];
-    [ribbon addLineToPoint:CGPointMake(x + width, height)];
-    [ribbon addLineToPoint:CGPointMake(x + width / 2, height - 12)];
-    [ribbon addLineToPoint:CGPointMake(x, height)];
-    [ribbon closePath];
-    [[UIColor colorWithRed:0.85 green:0.25 blue:0.25 alpha:1] setFill];
-    [ribbon fill];
+    [[RDTextPageView ribbonImage] drawAtPoint:CGPointMake(self.bounds.size.width - 72, 0)];
 }
 
 - (void)setHighlights:(NSArray<RDHighlight *> *)highlights {

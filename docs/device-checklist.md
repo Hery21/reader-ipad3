@@ -37,6 +37,8 @@ fetches any crash.
 - ✓ Highlighter: pick a colour first, drag to highlight, the bar stays, tap the button to stop.
 - ✓ Bookmark marks the page with a ribbon; tapping it again on that page removes it.
 - ☐ The ribbon is wider now (EPUB and PDF).
+- ☐ In the EPUB and PDF scrolls the ribbon is fixed in the top-right corner and shows only while
+  most of a bookmarked page is on screen; Bookmark acts on that page.
 - ☐ Aa → Page turn: Curl and Slide turn pages by swipe and edge tap; the choice is kept after
   closing the book; the highlighter and text selection still stop swipes.
 - ☐ Page turn Scroll: one continuous column across chapters (no jumps when a chapter is added

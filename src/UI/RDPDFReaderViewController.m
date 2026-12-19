@@ -7,6 +7,7 @@
 #import "RDPDFPagesViewController.h"
 #import "RDPDFRender.h"
 #import "RDReaderSettings.h"
+#import "RDTextPageView.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kPageSpacing = 12;
@@ -123,6 +124,9 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
 @property (nonatomic) NSUInteger visibleCount; // the first of `wanted` that are on screen
 @property (nonatomic, copy) NSArray *wanted;   // pages to draw, most wanted first
 @property (nonatomic, strong) UILabel *pageLabel;
+/// In the column: one fixed ribbon in the corner, shown while most of a bookmarked page is on
+/// screen (a ribbon on each page would float mid-screen).
+@property (nonatomic, strong) UIImageView *ribbonView;
 @property (nonatomic) NSUInteger currentPage;
 @property (nonatomic)
     double currentFraction; // how far down the current page the top of the screen is
@@ -204,6 +208,10 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
                                               initWithTarget:self
                                                       action:@selector(handlePress:)]];
 
+    self.ribbonView = [[UIImageView alloc] initWithImage:[RDTextPageView ribbonImage]];
+    self.ribbonView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    self.ribbonView.hidden = YES;
+    [self.view addSubview:self.ribbonView];
     self.pageLabel = [[UILabel alloc] init];
     self.pageLabel.font = [UIFont systemFontOfSize:12];
     self.pageLabel.textColor = [UIColor whiteColor];
@@ -276,6 +284,7 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
     } else if (!self.layout || self.contentView.bounds.size.width != width) {
         [self layOutForWidth:width];
     }
+    self.ribbonView.frame = CGRectMake(width - 72, 0, 40, 60);
     self.pageLabel.frame =
         CGRectMake((width - 120) / 2, self.view.bounds.size.height - 34, 120, 22);
 }
@@ -345,6 +354,7 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
         [NSString stringWithFormat:@"%lu / %lu", (unsigned long)self.currentPage + 1,
                                    (unsigned long)self.layout.pageCount];
 
+    [self updateRibbon];
     NSUInteger first = visible.location > 0 ? visible.location - 1 : 0;
     NSUInteger last = MIN(NSMaxRange(visible), self.layout.pageCount - 1); // one past what shows
     for (NSNumber *page in self.pageViews.allKeys) {
@@ -450,36 +460,52 @@ static const NSInteger kDetailTag = 453; // a sharp zoomed-in piece laid over a 
 - (void)updateRibbonOnPageView:(UIImageView *)view page:(NSUInteger)page {
     const NSInteger kRibbonTag = 451;
     UIView *ribbon = [view viewWithTag:kRibbonTag];
-    if (![self isBookmarked:page]) {
+    if (!self.pager || ![self isBookmarked:page]) { // the column has its own fixed ribbon
         [ribbon removeFromSuperview];
         return;
     }
     if (ribbon)
         return;
-    static UIImage *image = nil;
-    if (!image) {
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(40, 60), NO, 0);
-        UIBezierPath *path = [UIBezierPath bezierPath];
-        [path moveToPoint:CGPointMake(0, 0)];
-        [path addLineToPoint:CGPointMake(40, 0)];
-        [path addLineToPoint:CGPointMake(40, 60)];
-        [path addLineToPoint:CGPointMake(20, 48)];
-        [path addLineToPoint:CGPointMake(0, 60)];
-        [path closePath];
-        [[UIColor colorWithRed:0.85 green:0.25 blue:0.25 alpha:1] setFill];
-        [path fill];
-        image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-    }
-    UIImageView *mark = [[UIImageView alloc] initWithImage:image];
+    UIImageView *mark = [[UIImageView alloc] initWithImage:[RDTextPageView ribbonImage]];
     mark.tag = kRibbonTag;
     mark.frame = CGRectMake(view.bounds.size.width - 72, 0, 40, 60);
     mark.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     [view addSubview:mark];
 }
 
+/// The page most on screen in the column (the current one when paged), and whether most of it is
+/// shown: at least half of it, or half the screen when the page is taller than that (zoomed in).
+- (NSUInteger)mostVisiblePage:(BOOL *)mostlyShown {
+    *mostlyShown = YES;
+    if (self.pager || !self.layout)
+        return self.currentPage;
+    CGFloat zoom = self.scrollView.zoomScale, top = self.scrollView.contentOffset.y / zoom;
+    CGFloat bottom = top + self.scrollView.bounds.size.height / zoom;
+    NSRange visible = [self.layout pagesFrom:top to:bottom];
+    NSUInteger best = self.currentPage;
+    CGFloat bestShown = 0, bestHeight = 1;
+    for (NSUInteger page = visible.location; page < NSMaxRange(visible); page++) {
+        CGFloat pageTop = [self.layout topOfPage:page], height = [self.layout heightOfPage:page];
+        CGFloat shown = MIN(bottom, pageTop + height) - MAX(top, pageTop);
+        if (shown > bestShown) {
+            best = page;
+            bestShown = shown;
+            bestHeight = height;
+        }
+    }
+    *mostlyShown = bestShown >= MIN(bestHeight, bottom - top) / 2;
+    return best;
+}
+
+- (void)updateRibbon {
+    BOOL mostly;
+    NSUInteger page = [self mostVisiblePage:&mostly];
+    self.ribbonView.hidden = self.pager || !mostly || ![self isBookmarked:page];
+}
+
 - (void)toggleBookmark {
-    NSUInteger page = self.currentPage;
+    BOOL mostly;
+    NSUInteger page = [self mostVisiblePage:&mostly];
     NSArray *marks = [self.store bookmarksInSpine:page from:0 to:NSUIntegerMax];
     if (marks.count) {
         for (RDBookmark *mark in marks)
@@ -526,6 +552,7 @@ static const NSInteger kPinTag = 452;
 }
 
 - (void)refreshPage:(NSUInteger)page {
+    [self updateRibbon];
     UIImageView *view =
         self.pager ? [[self.pageControllers objectForKey:@(page)] paper] : self.pageViews[@(page)];
     if (view) {
@@ -858,6 +885,7 @@ static const NSInteger kPinTag = 452;
         [view removeFromSuperview];
     [self.pageViews removeAllObjects];
     self.scrollView.hidden = YES;
+    self.ribbonView.hidden = YES; // the pages carry their own
     self.pager = [[UIPageViewController alloc]
         initWithTransitionStyle:turn == RDPageTurnCurl ? UIPageViewControllerTransitionStylePageCurl
                                                        : UIPageViewControllerTransitionStyleScroll
