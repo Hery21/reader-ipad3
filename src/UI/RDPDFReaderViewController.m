@@ -10,6 +10,7 @@
 #import "RDPDFLayout.h"
 #import "RDPDFMarkupView.h"
 #import "RDPDFPagesViewController.h"
+#import "RDPageScrubber.h"
 #import "RDReaderSettings.h"
 #import "RDSettingsViewController.h"
 #import "RDTextPageView.h"
@@ -163,6 +164,10 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 @property (nonatomic) NSUInteger visibleCount; // the first of `wanted` that are on screen
 @property (nonatomic, copy) NSArray *wanted;   // pages to draw, most wanted first
 @property (nonatomic, strong) UILabel *pageLabel;
+/// Shown with the top bar: drag to go to any page.
+@property (nonatomic, strong) RDPageScrubber *scrubber;
+@property (nonatomic) NSUInteger previewWanted; // the page the scrubber wants a picture of
+@property (nonatomic) BOOL previewBusy;
 /// In the column: one fixed ribbon in the corner, shown while most of a bookmarked page is on
 /// screen (a ribbon on each page would float mid-screen).
 @property (nonatomic, strong) UIImageView *ribbonView;
@@ -263,6 +268,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     self.pageLabel.layer.cornerRadius = 10;
     self.pageLabel.clipsToBounds = YES;
     [self.view addSubview:self.pageLabel];
+    [self setUpScrubber];
 
     self.highlighterButton = [[UIBarButtonItem alloc] initWithTitle:@"Highlighter"
                                                               style:UIBarButtonItemStylePlain
@@ -330,7 +336,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [self.navigationController setNavigationBarHidden:YES animated:animated];
+    [self setBarHidden:YES animated:animated];
     if (self.settings.brightness >= 0)
         [UIScreen mainScreen].brightness = self.settings.brightness;
 }
@@ -356,6 +362,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     self.ribbonView.frame = CGRectMake(width - 72, 0, 40, 60);
     self.pageLabel.frame =
         CGRectMake((width - 120) / 2, self.view.bounds.size.height - 34, 120, 22);
+    self.scrubber.frame = CGRectMake(40, self.view.bounds.size.height - 76, width - 80, 44);
 }
 
 - (void)showProblem:(NSString *)problem {
@@ -419,6 +426,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
         return;
     self.currentPage = [self.layout pageAtY:top];
     self.currentFraction = [self.layout fractionDownPageAtY:top];
+    self.scrubber.page = self.currentPage;
     self.pageLabel.text =
         [NSString stringWithFormat:@"%lu / %lu", (unsigned long)self.currentPage + 1,
                                    (unsigned long)self.layout.pageCount];
@@ -947,8 +955,24 @@ static const NSInteger kPinTag = 452;
 }
 
 - (void)toggleBar {
-    [self.navigationController setNavigationBarHidden:!self.navigationController.navigationBarHidden
-                                             animated:YES];
+    [self setBarHidden:!self.navigationController.navigationBarHidden animated:YES];
+}
+
+/// Shows or hides the top bar; the scrubber comes with it, and the small page label goes.
+- (void)setBarHidden:(BOOL)hidden animated:(BOOL)animated {
+    [self.navigationController setNavigationBarHidden:hidden animated:animated];
+    self.pageLabel.hidden = !hidden;
+    NSTimeInterval duration = animated ? 0.25 : 0;
+    if (!hidden)
+        self.scrubber.hidden = NO;
+    [UIView animateWithDuration:duration
+        animations:^{
+            self.scrubber.alpha = hidden ? 0 : 1;
+        }
+        completion:^(BOOL finished) {
+            if (hidden)
+                self.scrubber.hidden = YES;
+        }];
 }
 
 - (void)askForPage {
@@ -1119,6 +1143,66 @@ static const NSInteger kPinTag = 452;
     [self setBrowsingEnabled:YES];
 }
 
+// ---- the page scrubber ----
+
+- (void)setUpScrubber {
+    self.scrubber = [[RDPageScrubber alloc] init];
+    self.scrubber.pageCount = self.pageSizes.count;
+    self.scrubber.hidden = YES;
+    self.scrubber.alpha = 0;
+    [self colourScrubber];
+    __weak typeof(self) weakSelf = self;
+    self.scrubber.onMove = ^(NSUInteger page) {
+        weakSelf.previewWanted = page;
+        [weakSelf drawScrubberPreview];
+    };
+    self.scrubber.onLift = ^(NSUInteger page) {
+        weakSelf.previewWanted = NSNotFound;
+        [weakSelf scrollToPage:page fraction:0];
+        [weakSelf saveNow];
+    };
+    [self.view addSubview:self.scrubber];
+}
+
+- (void)colourScrubber {
+    RDReaderTheme *theme = self.settings.theme;
+    // The dark themes (Dark, Black, Night) get the amber accent, the light ones the orange.
+    BOOL dark = self.settings.themeIndex >= 3;
+    [self.scrubber useInk:ColorFromRGB(theme.inkRGB)
+                    paper:ColorFromRGB(theme.paperRGB)
+                   accent:ColorFromRGB(dark ? 0xFFB830 : 0xFF9B2F)];
+}
+
+/// Draws a small picture of the page the finger is over, one at a time: when it is done, and the
+/// finger has moved on, the page it is over now is drawn.
+- (void)drawScrubberPreview {
+    if (self.previewBusy || self.previewWanted == NSNotFound)
+        return;
+    NSUInteger page = self.previewWanted;
+    if (page >= self.pageSizes.count)
+        return;
+    self.previewBusy = YES;
+    NSArray *size = self.pageSizes[page];
+    CGFloat width = 84, height = width * [size[1] doubleValue] / MAX(1, [size[0] doubleValue]);
+    RDPDFDocument *document = self.document;
+    RDReaderTheme *theme = self.settings.theme;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(self.renderQueue, ^{
+        UIImage *image = [document imageOfPage:page
+                                          size:CGSizeMake(width, MIN(height, 160))
+                                         scale:[UIScreen mainScreen].scale
+                                           ink:theme.inkRGB
+                                         paper:theme.paperRGB
+                                        corner:3];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            weakSelf.previewBusy = NO;
+            [weakSelf.scrubber showPreview:image forPage:page];
+            if (weakSelf.previewWanted != page)
+                [weakSelf drawScrubberPreview]; // the finger moved on meanwhile
+        });
+    });
+}
+
 // ---- contents and the highlighter ----
 
 - (void)showContents {
@@ -1156,7 +1240,7 @@ static const NSInteger kPinTag = 452;
                  onSelect:^(RDEPUBTOCEntry *entry) {
                      if (entry.spineIndex == NSNotFound)
                          return;
-                     [weakSelf.navigationController setNavigationBarHidden:YES animated:YES];
+                     [weakSelf setBarHidden:YES animated:YES];
                      [weakSelf scrollToPage:entry.spineIndex fraction:0];
                      [weakSelf saveNow];
                  }];
@@ -1476,6 +1560,7 @@ static const NSInteger kPinTag = 452;
 /// New ink and paper: every picture is drawn again, the old ones (and any still being drawn) go.
 - (void)themeChanged {
     self.themeEpoch++;
+    [self colourScrubber];
     [self.pictures removeAllObjects];
     [self.pending removeAllObjects];
     [self removeDetails];
@@ -1643,6 +1728,7 @@ static const NSInteger kPinTag = 452;
 - (void)pagedMovedTo:(NSUInteger)page {
     [self setPagerSwipes:YES]; // a new page starts unzoomed
     self.currentPage = page;
+    self.scrubber.page = page;
     self.currentFraction = 0;
     self.pageLabel.text = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)page + 1,
                                                      (unsigned long)self.pageSizes.count];

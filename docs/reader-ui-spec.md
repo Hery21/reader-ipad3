@@ -229,7 +229,7 @@ pins, bookmarks and themes, but no word selection or reflow.
 | Settings panel | Theme, Brightness, Page turn: same. Text size, line spacing, margins, font cannot change a fixed layout: **pinch zoom** instead, and the **Reflow** switch below (trimming margins was built and then dropped on Dec 20: not wanted) |
 | Page scrubber with thumbnail bubble | PDF extra: useful in 300-page books |
 
-### 8.5 Reflow view: the way to be literally identical
+### 8.5 Reflow view (dropped Dec 20: not wanted for PDFs; kept here for the record)
 A switch in the Aa panel, "Reflow text". The PDF's text is rebuilt as paragraphs and chapters and
 shown by the EPUB reader itself (same TextKit pages, text size, spacing, margins, fonts, themes and
 every tool). The original layout is one tap away. Rebuilding needs: lines joined into paragraphs,
@@ -292,8 +292,11 @@ rebuild them with the build script.
   pins a note. Also built: **Contents** (the PDF's own outline, read in the background the first time the
   button is tapped: about a second for a 466-page book) and the **Highlighter** (colour sheet, then one
   finger drags across text to highlight it and two fingers scroll or zoom; the button shows a tick).
-  Trim margins was built, tried and removed again (Dec 20): the user does not want pages altered.
-  Not yet: drag handles, the new bar, the scrubber, Reflow.
+  (Trim margins was built, tried and removed again on Dec 20: the user does not want pages altered.)
+  **Page scrubber**: shown with the top bar (the small page label goes while it shows); drag the knob
+  and a bubble gives the page number and a small picture of that page; lifting goes there. The
+  position/page arithmetic is Core (`RDScrub`).
+  Not yet: drag handles, the new bar, the pin callout.
 
 ### 8.7 Build order for the PDF side
 - **P0 Spike**: text out of the two sample PDFs on the iPad (timing, accuracy, size).
@@ -301,7 +304,7 @@ rebuild them with the build script.
 - **P2 Text layer in the page view**: word hit-testing, selection, handles, floating menu, highlights,
   highlighter mode, Define and Copy, quotes in Notes.
 - **P3 Scrubber and outline contents.**
-- **P4 Reflow view.**
+- **P4 Reflow view.** (Dropped Dec 20: PDFs need no font or size changes.)
 - **P5 Pin callout.** (Trim margins and Fit page: dropped.)
 (The freehand marker strokes planned earlier are dropped, except possibly as a fallback for scanned
 pages.)
