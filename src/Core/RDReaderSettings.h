@@ -61,7 +61,6 @@ typedef NS_ENUM(NSUInteger, RDPageTurn) {
     BOOL _paged;
     double _brightness;
     RDPageTurn _pageTurn;
-    BOOL _trimMargins;
 }
 
 /// Six presets: White, Sepia, Gray, Dark, Black, Night.
@@ -93,9 +92,6 @@ typedef NS_ENUM(NSUInteger, RDPageTurn) {
 
 /// Curl by default; a value out of range becomes curl. Not part of the layout key.
 @property (nonatomic) RDPageTurn pageTurn;
-/// PDF: show each page without the empty margins of the book (on by default). Not part of the
-/// layout key.
-@property (nonatomic) BOOL trimMargins;
 
 - (void)setThemeIndex:(NSUInteger)themeIndex
             fontIndex:(NSUInteger)fontIndex

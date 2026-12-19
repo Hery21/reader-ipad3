@@ -204,18 +204,3 @@ RDTest(pageTurnStartsAsCurlIsSavedAndKeptInRange) {
     slid.pageTurn = RDPageTurnSlideHorizontal;
     RDAssertEqualObjects([[RDReaderSettings defaultSettings] layoutKey], [slid layoutKey]);
 }
-
-// ---- trimming margins (PDF) ----
-
-RDTest(trimmingMarginsIsOnByDefaultAndSaved) {
-    RDReaderSettings *settings = [RDReaderSettings defaultSettings];
-    RDAssertTrue(settings.trimMargins);
-    settings.trimMargins = NO;
-    RDReaderSettings *restored =
-        [RDReaderSettings settingsFromDictionary:[settings dictionaryRepresentation]];
-    RDAssertTrue(!restored.trimMargins);
-    NSDictionary *bad = [NSDictionary dictionaryWithObject:@"no" forKey:@"trimMargins"];
-    RDAssertTrue([RDReaderSettings settingsFromDictionary:bad].trimMargins);
-    // It changes how PDF pages are cut, not how EPUB text lies on a page.
-    RDAssertEqualObjects([[RDReaderSettings defaultSettings] layoutKey], [settings layoutKey]);
-}

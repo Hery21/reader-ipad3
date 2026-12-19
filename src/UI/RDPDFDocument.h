@@ -1,5 +1,4 @@
 #import "RDEPUBPackage.h"
-#import "RDMargins.h"
 #import "RDPageText.h"
 #import <UIKit/UIKit.h>
 
@@ -15,18 +14,8 @@
 + (RDPDFDocument *)openForCoverAtPath:(NSString *)path;
 
 @property (nonatomic, readonly) NSUInteger pageCount;
-/// The part of every page that is shown, in fractions of the page (nil: all of it). When it is set,
-/// `sizeOfPage:`, the pictures and the text boxes are all of that part only, so the rest of the
-/// reader need not know. Set it before laying pages out; pictures and text made before are stale.
-@property (nonatomic, strong) RDBox *crop;
-/// The page's size in PDF points, after its rotation, cut to `crop`. Read when the document was
-/// opened.
+/// The page's size in PDF points, after its rotation. Read when the document was opened.
 - (CGSize)sizeOfPage:(NSUInteger)page;
-/// The whole page's size, whatever `crop` is.
-- (CGSize)fullSizeOfPage:(NSUInteger)page;
-/// Works out a crop for the book from about two dozen sample pages: where their content lies. Nil
-/// if there is nothing worth trimming. Takes about half a second for a long book.
-- (RDBox *)detectCrop;
 
 /// Draws `region` of page `page` into a picture. `size` is how big the whole page is shown, in
 /// points; `region` is the part wanted, in the coordinates of that size; `scale` is pixels per

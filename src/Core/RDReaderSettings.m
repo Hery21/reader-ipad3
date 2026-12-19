@@ -69,7 +69,6 @@ static double Clamped(double value, double low, double high, double fallback) {
 @synthesize paged = _paged;
 @synthesize brightness = _brightness;
 @synthesize pageTurn = _pageTurn;
-@synthesize trimMargins = _trimMargins;
 
 + (NSArray *)themes {
     static NSArray *themes = nil;
@@ -158,7 +157,6 @@ static double Clamped(double value, double low, double high, double fallback) {
                      margin:kDefaultMargin
                       paged:YES
                  brightness:-1];
-    settings.trimMargins = YES;
     return settings;
 }
 
@@ -211,8 +209,6 @@ static double Clamped(double value, double low, double high, double fallback) {
                      margin:margin
                       paged:paged
                  brightness:brightness];
-    if ([(number = [dictionary objectForKey:@"trimMargins"]) isKindOfClass:[NSNumber class]])
-        settings.trimMargins = [number boolValue];
     if ([(number = [dictionary objectForKey:@"pageTurn"]) isKindOfClass:[NSNumber class]])
         settings.pageTurn = [number unsignedIntegerValue];
     return settings;
@@ -228,7 +224,7 @@ static double Clamped(double value, double low, double high, double fallback) {
                                      [NSNumber numberWithBool:_paged], @"paged",
                                      [NSNumber numberWithDouble:_brightness], @"brightness",
                                      [NSNumber numberWithUnsignedInteger:_pageTurn], @"pageTurn",
-                                     [NSNumber numberWithBool:_trimMargins], @"trimMargins", nil];
+                                     nil];
 }
 
 - (RDReaderTheme *)theme {

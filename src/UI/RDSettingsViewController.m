@@ -8,7 +8,6 @@ typedef NS_ENUM(NSInteger, RDSettingsSection) {
     RDSettingsBrightness,
     RDSettingsPageTurn,
     RDSettingsFont,
-    RDSettingsTrim, // PDF only
     RDSettingsSectionCount
 };
 
@@ -62,7 +61,6 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
                   paged:self.settings.paged
              brightness:brightness];
     next.pageTurn = self.settings.pageTurn;
-    next.trimMargins = self.settings.trimMargins;
     self.settings = next;
     self.onChange(next);
 }
@@ -133,14 +131,6 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
            brightness:slider.value];
 }
 
-- (void)trimChanged:(UISwitch *)toggle {
-    RDReaderSettings *next =
-        [RDReaderSettings settingsFromDictionary:self.settings.dictionaryRepresentation];
-    next.trimMargins = toggle.on;
-    self.settings = next;
-    self.onChange(next);
-}
-
 - (void)pageTurnChanged:(UISegmentedControl *)control {
     RDReaderSettings *next =
         [RDReaderSettings settingsFromDictionary:self.settings.dictionaryRepresentation];
@@ -153,19 +143,19 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
 
 - (void)setFixedLayout:(BOOL)fixedLayout {
     _fixedLayout = fixedLayout;
-    self.preferredContentSize = CGSizeMake(360, fixedLayout ? 410 : 700);
+    self.preferredContentSize = CGSizeMake(360, fixedLayout ? 330 : 700);
     [self.tableView reloadData];
 }
 
 /// Which section (an RDSettingsSection) the table's `section` shows.
 - (NSInteger)kindOfSection:(NSInteger)section {
-    static const NSInteger fixedKinds[4] = {RDSettingsTheme, RDSettingsBrightness,
-                                            RDSettingsPageTurn, RDSettingsTrim};
+    static const NSInteger fixedKinds[3] = {RDSettingsTheme, RDSettingsBrightness,
+                                            RDSettingsPageTurn};
     return self.fixedLayout ? fixedKinds[section] : section;
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return self.fixedLayout ? 4 : RDSettingsSectionCount - 1;
+    return self.fixedLayout ? 3 : RDSettingsSectionCount;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -176,8 +166,7 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     return @[
-        @"Theme", @"Text size", @"Line spacing", @"Margins", @"Brightness", @"Page turn", @"Font",
-        @"Pages"
+        @"Theme", @"Text size", @"Line spacing", @"Margins", @"Brightness", @"Page turn", @"Font"
     ][[self kindOfSection:section]];
 }
 
@@ -232,19 +221,6 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
                       action:@selector(brightnessChanged:)
             forControlEvents:UIControlEventValueChanged];
         return [self cellWithControl:slider];
-    }
-    case RDSettingsTrim: {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
-                                                       reuseIdentifier:nil];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.textLabel.text = @"Trim margins";
-        UISwitch *toggle = [[UISwitch alloc] init];
-        toggle.on = s.trimMargins;
-        [toggle addTarget:self
-                      action:@selector(trimChanged:)
-            forControlEvents:UIControlEventValueChanged];
-        cell.accessoryView = toggle;
-        return cell;
     }
     case RDSettingsPageTurn:
         return [self cellWithControl:[self segmentsWithTitles:@[ @"Curl", @"Slide", @"Scroll" ]

@@ -226,7 +226,7 @@ pins, bookmarks and themes, but no word selection or reflow.
 | Contents | The PDF's own outline when it has one (many books do); else a list of pages |
 | Bookmarks, reading place, library card ("Page 204 of 311", "107 pages left") | Same |
 | Pins with a callout | Kept (also the only note tool on scanned pages) |
-| Settings panel | Theme, Brightness, Page turn: same. Text size, line spacing, margins, font cannot change a fixed layout: **pinch zoom** instead, plus Trim margins and Fit width / Fit page, and the **Reflow** switch below |
+| Settings panel | Theme, Brightness, Page turn: same. Text size, line spacing, margins, font cannot change a fixed layout: **pinch zoom** instead, and the **Reflow** switch below (trimming margins was built and then dropped on Dec 20: not wanted) |
 | Page scrubber with thumbnail bubble | PDF extra: useful in 300-page books |
 
 ### 8.5 Reflow view: the way to be literally identical
@@ -292,12 +292,8 @@ rebuild them with the build script.
   pins a note. Also built: **Contents** (the PDF's own outline, read in the background the first time the
   button is tapped: about a second for a 466-page book) and the **Highlighter** (colour sheet, then one
   finger drags across text to highlight it and two fingers scroll or zoom; the button shows a tick).
-  **Trim margins**: the first time a PDF is opened, about two dozen sample pages are drawn small and
-  the box holding their content is found (`RDMargins`, Core; picture pages are left out); that crop,
-  grown by a small pad, is remembered per book and applied to every page (`RDPDFDocument.crop`: page
-  sizes, pictures and text boxes are all of the cropped part). A switch in the Aa panel turns it off
-  (`trimMargins` in the settings, on by default). Pins are kept as fractions of the whole page and
-  converted for display. Not yet: drag handles, the new bar, the scrubber, Reflow.
+  Trim margins was built, tried and removed again (Dec 20): the user does not want pages altered.
+  Not yet: drag handles, the new bar, the scrubber, Reflow.
 
 ### 8.7 Build order for the PDF side
 - **P0 Spike**: text out of the two sample PDFs on the iPad (timing, accuracy, size).
@@ -306,7 +302,7 @@ rebuild them with the build script.
   highlighter mode, Define and Copy, quotes in Notes.
 - **P3 Scrubber and outline contents.**
 - **P4 Reflow view.**
-- **P5 Trim margins, Fit page, pin callout.**
+- **P5 Pin callout.** (Trim margins and Fit page: dropped.)
 (The freehand marker strokes planned earlier are dropped, except possibly as a fallback for scanned
 pages.)
 
