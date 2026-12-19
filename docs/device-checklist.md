@@ -84,8 +84,12 @@ fetches any crash.
   choice is kept after closing the app.
 - ☐ Greeting matches the time of day. Search narrows as you type (title or author, no accents
   needed); ✕ clears; "No books match" with its Clear button.
-- ☐ Grid/list buttons switch the view and are remembered; the list shows cover, title, author,
-  progress and "Last read: …".
+- ☐ One grid/list button (shows the view it switches to) switches the view and is remembered; the
+  list shows cover, title, author, progress and "Last read: …".
+- ☐ Tapping the search field does not move the page; the books can still be scrolled with the
+  keyboard up; the filter opens our own panel (ticks on the chosen rows, tap outside closes).
+- ☐ Theme button: yellow sun / grey-blue moon; tapping squashes the button and wipes the new theme in
+  from the right; touches are ignored for that half second.
 - ☐ Filter button: sort (6) and show (4) choices work, a ✓ marks the current ones, a dot shows on
   the button when they are not the defaults; remembered.
 - ☐ "Continue reading" card appears only for a book in progress (hidden while searching and when

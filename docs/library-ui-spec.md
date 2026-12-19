@@ -55,15 +55,22 @@ view does everything (no nested scrolling).
 - **Search**, pill, magnifier inside, placeholder "Search your library…", clear (✕) when it has
   text. Matches title or author, ignoring case and accents, updating as you type. Width flexes;
   min 240 pt. Fill: the card colour. Portrait: the search drops to its own line under the greeting.
-- **Grid / list toggle**, two separate rounded 44 pt buttons: four filled squares / three lines.
-  The active one is filled with the active-control colour. Remembered.
-- **Sort / filter**, one 44 pt button with the Midnight icon (three lines, shortening). Opens an
-  action sheet / popover (iOS 9: `UIAlertController`) with two groups:
+- **Grid / list toggle**, one 44 pt outlined round button that shows the icon of the view it switches
+  *to* (three lines while in the grid, four squares while in the list), like the theme button.
+  Remembered. (Changed after the first try: two buttons were wasteful.)
+- **Sort / filter**, one 44 pt button with the Midnight icon (three lines, shortening). Opens the
+  app's **own panel** (`RDLibraryMenuView`: a rounded themed card under the button, headings, rows,
+  an accent tick on the chosen ones; a tap outside closes it) with two groups:
   - Sort by: Recently opened (default), Title A-Z, Title Z-A, Author, Reading progress, Date added.
   - Show: All books (default), Currently reading, Not started, Finished.
   The button shows a small accent dot when anything but the defaults is chosen. Both remembered.
-- **Theme**, one 44 pt button (sun in dark, moon in light) toggling Light / Dark. Remembered.
-  The reader keeps its own themes; this is the library's only.
+- **Theme**, one 44 pt button toggling Light / Dark: a yellow sun in the dark theme, a grey-blue
+  crescent moon in the light one (the icon shows where a tap goes). Remembered. Changing theme
+  squashes the button and springs it back while the old page is swept off to the left (a wipe: the
+  old page is a picture, clipped by a shrinking frame, with a thin accent edge). The reader keeps
+  its own themes; this is the library's only.
+- **Search focus:** typing in the search never scrolls the page (UIKit would slide it to put the
+  field above the keyboard); the page only gains room at the bottom for the keyboard.
 
 ## 4. Featured "Continue reading" card
 

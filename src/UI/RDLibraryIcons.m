@@ -61,26 +61,49 @@ static void Stroke(UIBezierPath *path) {
     });
 }
 
+/// A 28 x 28 pt picture drawn in colour by `draw`, kept as drawn.
+static UIImage *ColourIcon(void (^draw)(void)) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(28, 28), NO, 0);
+    draw();
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
 + (UIImage *)sun {
-    return Icon(^{
-        Stroke([UIBezierPath bezierPathWithOvalInRect:CGRectMake(7, 7, 10, 10)]);
+    return ColourIcon(^{
+        UIColor *yellow = [UIColor colorWithRed:1 green:0.76 blue:0.12 alpha:1];
+        [yellow set];
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(8.5, 8.5, 11, 11)] fill];
         for (int ray = 0; ray < 8; ray++) {
             CGFloat angle = ray * M_PI / 4, c = cos(angle), s = sin(angle);
             UIBezierPath *path = [UIBezierPath bezierPath];
-            [path moveToPoint:CGPointMake(12 + c * 8, 12 + s * 8)];
-            [path addLineToPoint:CGPointMake(12 + c * 11, 12 + s * 11)];
-            Stroke(path);
+            [path moveToPoint:CGPointMake(14 + c * 9, 14 + s * 9)];
+            [path addLineToPoint:CGPointMake(14 + c * 12.5, 14 + s * 12.5)];
+            path.lineWidth = 2.2;
+            path.lineCapStyle = kCGLineCapRound;
+            [path stroke];
         }
     });
 }
 
 + (UIImage *)moon {
+    return ColourIcon(^{
+        // A disc, then a second disc cut out of it (cleared), leaving a crescent.
+        [[UIColor colorWithRed:0.62 green:0.69 blue:0.84 alpha:1] setFill];
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(4, 4, 20, 20)] fill];
+        CGContextSetBlendMode(UIGraphicsGetCurrentContext(), kCGBlendModeClear);
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(10.5, 0.5, 18, 18)] fill];
+    });
+}
+
++ (UIImage *)check {
     return Icon(^{
-        // A disc with a bite taken out of it by a second disc (even-odd fill).
-        UIBezierPath *path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(3, 3, 18, 18)];
-        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(9, 1, 16, 16)]];
-        path.usesEvenOddFillRule = YES;
-        [path fill];
+        UIBezierPath *tick = [UIBezierPath bezierPath];
+        [tick moveToPoint:CGPointMake(5, 13)];
+        [tick addLineToPoint:CGPointMake(10, 18)];
+        [tick addLineToPoint:CGPointMake(19, 6)];
+        Stroke(tick);
     });
 }
 

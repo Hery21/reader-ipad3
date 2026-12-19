@@ -6,7 +6,9 @@
 + (UIImage *)grid;
 + (UIImage *)list;
 + (UIImage *)filter;
+/// Coloured, not templates: a yellow sun and a grey-blue crescent moon (28 pt).
 + (UIImage *)sun;
 + (UIImage *)moon;
++ (UIImage *)check;
 + (UIImage *)clear;
 @end

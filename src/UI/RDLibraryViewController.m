@@ -2,7 +2,9 @@
 #import "RDBookCell.h"
 #import "RDBookRowCell.h"
 #import "RDCoverLoader.h"
+#import "RDLibraryCollectionView.h"
 #import "RDLibraryHeaderView.h"
+#import "RDLibraryMenuView.h"
 #import "RDLibraryQuery.h"
 #import "RDLibraryTheme.h"
 #import "RDNativeReaderViewController.h"
@@ -29,6 +31,8 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
 @property (nonatomic) RDLibrarySort sort;
 @property (nonatomic) BOOL listMode;
 @property (nonatomic) CGFloat lastWidth;
+@property (nonatomic, weak) RDLibraryMenuView *menu;
+@property (nonatomic) BOOL changingTheme;
 @end
 
 @implementation RDLibraryViewController
@@ -36,6 +40,8 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
 - (instancetype)initWithLibrary:(RDLibrary *)library cache:(RDBookCache *)cache {
     UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
     if ((self = [super initWithCollectionViewLayout:layout])) {
+        self.collectionView = [[RDLibraryCollectionView alloc] initWithFrame:CGRectZero
+                                                        collectionViewLayout:layout];
         _library = library;
         _cache = cache;
         _covers = [[RDCoverLoader alloc] initWithLibrary:library];
@@ -72,12 +78,9 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     [self.header.searchField addTarget:self
                                 action:@selector(searchChanged:)
                       forControlEvents:UIControlEventEditingChanged];
-    [self.header.gridButton addTarget:self
-                               action:@selector(showGrid)
-                     forControlEvents:UIControlEventTouchUpInside];
-    [self.header.listButton addTarget:self
-                               action:@selector(showList)
-                     forControlEvents:UIControlEventTouchUpInside];
+    [self.header.viewModeButton addTarget:self
+                                   action:@selector(toggleViewMode)
+                         forControlEvents:UIControlEventTouchUpInside];
     [self.header.filterButton addTarget:self
                                  action:@selector(showSortAndFilter)
                        forControlEvents:UIControlEventTouchUpInside];
@@ -115,6 +118,10 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
                                              selector:@selector(reload)
                                                  name:@"RDLibraryChanged"
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(keyboardChanged:)
+                                                 name:UIKeyboardWillChangeFrameNotification
+                                               object:nil];
     [self applyTheme];
 }
 
@@ -125,6 +132,39 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
         [[NSCalendar currentCalendar] components:NSCalendarUnitHour fromDate:[NSDate date]].hour;
     self.header.greeting = [RDLibraryQuery greetingForHour:hour];
     [self reload];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self.menu dismiss];
+}
+
+- (void)viewWillTransitionToSize:(CGSize)size
+       withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    [self.menu dismiss];
+}
+
+/// Leaves room under the books for the keyboard, so the last ones can still be scrolled to.
+- (void)keyboardChanged:(NSNotification *)note {
+    CGRect keyboard =
+        [self.view.window convertRect:[note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue]
+                           fromWindow:nil];
+    CGRect page = [self.view.window convertRect:self.view.bounds fromView:self.view];
+    UIEdgeInsets inset = self.collectionView.contentInset;
+    inset.bottom = MAX(0, CGRectGetMaxY(page) - keyboard.origin.y);
+    self.collectionView.contentInset = inset;
+    self.collectionView.scrollIndicatorInsets = inset;
+}
+
+- (BOOL)textFieldShouldBeginEditing:(UITextField *)field {
+    // Before the field takes focus, while UIKit decides whether to scroll it into view.
+    [(RDLibraryCollectionView *)self.collectionView setHoldOffset:YES];
+    return YES;
+}
+
+- (void)textFieldDidEndEditing:(UITextField *)field {
+    [(RDLibraryCollectionView *)self.collectionView setHoldOffset:NO];
 }
 
 - (void)dealloc {
@@ -146,9 +186,78 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     [self.collectionView reloadData];
 }
 
+/// Switches theme with a wipe: the old page, kept as a picture, is swept off to the left while
+/// the new one shows underneath, and the sun/moon button squashes and springs back, spinning to
+/// its new icon.
 - (void)toggleTheme {
+    if (self.changingTheme)
+        return;
+    self.changingTheme = YES;
+    [self.menu dismiss];
+    [self.header.searchField resignFirstResponder];
+    UIWindow *window = self.view.window;
+    UIView *old = [window snapshotViewAfterScreenUpdates:NO];
+    UIView *wipe = [[UIView alloc] initWithFrame:window.bounds];
+    wipe.clipsToBounds = YES;
+    [wipe addSubview:old];
+    [window addSubview:wipe]; // also blocks touches until it is gone
+
     [RDLibraryTheme setDark:![RDLibraryTheme current].dark];
     [self applyTheme];
+    UIView *edge = [[UIView alloc]
+        initWithFrame:CGRectMake(window.bounds.size.width - 4, 0, 4, window.bounds.size.height)];
+    edge.backgroundColor = [RDLibraryTheme current].accent;
+    edge.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    [wipe addSubview:edge];
+
+    UIButton *button = self.header.themeButton;
+    button.imageView.transform = CGAffineTransformMakeRotation(-M_PI * 0.8);
+    [UIView animateKeyframesWithDuration:0.6
+                                   delay:0
+                                 options:0
+                              animations:^{
+                                  [UIView addKeyframeWithRelativeStartTime:0
+                                                          relativeDuration:0.18
+                                                                animations:^{
+                                                                    button.transform =
+                                                                        CGAffineTransformMakeScale(
+                                                                            1.3, 0.65); // squashed
+                                                                }];
+                                  [UIView
+                                      addKeyframeWithRelativeStartTime:0.18
+                                                      relativeDuration:0.32
+                                                            animations:^{
+                                                                button.transform =
+                                                                    CGAffineTransformMakeScale(
+                                                                        0.82, 1.28); // stretched
+                                                                button.imageView.transform =
+                                                                    CGAffineTransformIdentity;
+                                                            }];
+                                  [UIView addKeyframeWithRelativeStartTime:0.5
+                                                          relativeDuration:0.28
+                                                                animations:^{
+                                                                    button.transform =
+                                                                        CGAffineTransformMakeScale(
+                                                                            1.08, 0.94);
+                                                                }];
+                                  [UIView addKeyframeWithRelativeStartTime:0.78
+                                                          relativeDuration:0.22
+                                                                animations:^{
+                                                                    button.transform =
+                                                                        CGAffineTransformIdentity;
+                                                                }];
+                              }
+                              completion:nil];
+    [UIView animateWithDuration:0.55
+        delay:0.05
+        options:UIViewAnimationOptionCurveEaseInOut
+        animations:^{
+            wipe.frame = CGRectMake(0, 0, 0, window.bounds.size.height);
+        }
+        completion:^(BOOL finished) {
+            [wipe removeFromSuperview];
+            self.changingTheme = NO;
+        }];
 }
 
 // ---- what is shown ----
@@ -214,7 +323,7 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
         self.collectionView.contentInset = inset;
         self.collectionView.scrollIndicatorInsets = inset;
         if (atTop)
-            self.collectionView.contentOffset = CGPointMake(0, -height);
+            [(RDLibraryCollectionView *)self.collectionView moveContentTo:CGPointMake(0, -height)];
     }
 }
 
@@ -242,12 +351,14 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     [self.collectionView reloadData];
 }
 
-- (void)showGrid {
-    [self setViewMode:NO];
-}
-
-- (void)showList {
-    [self setViewMode:YES];
+- (void)toggleViewMode {
+    [UIView transitionWithView:self.header.viewModeButton
+                      duration:0.2
+                       options:UIViewAnimationOptionTransitionCrossDissolve
+                    animations:^{
+                        [self setViewMode:!self.listMode];
+                    }
+                    completion:nil];
 }
 
 - (void)searchChanged:(UITextField *)field {
@@ -270,19 +381,14 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
 }
 
 - (void)showSortAndFilter {
-    UIAlertController *sheet =
-        [UIAlertController alertControllerWithTitle:nil
-                                            message:nil
-                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    if (self.menu) {
+        [self.menu dismiss];
+        return;
+    }
+    [self.header.searchField resignFirstResponder];
+    RDLibraryMenuView *menu = [[RDLibraryMenuView alloc] initWithTheme:[RDLibraryTheme current]];
     __weak typeof(self) weakSelf = self;
-    void (^heading)(NSString *) = ^(NSString *text) {
-        UIAlertAction *action = [UIAlertAction actionWithTitle:text
-                                                         style:UIAlertActionStyleDefault
-                                                       handler:nil];
-        action.enabled = NO;
-        [sheet addAction:action];
-    };
-    heading(@"Sort by");
+    [menu addHeading:@"Sort by"];
     NSArray *sorts = @[
         @[ @"Recently opened", @(RDLibrarySortLastRead) ], @[ @"Title A–Z", @(RDLibrarySortTitle) ],
         @[ @"Title Z–A", @(RDLibrarySortTitleDescending) ], @[ @"Author", @(RDLibrarySortAuthor) ],
@@ -291,18 +397,15 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     ];
     for (NSArray *entry in sorts) {
         RDLibrarySort value = (RDLibrarySort)[entry[1] integerValue];
-        NSString *title = value == self.sort ? [@"✓  " stringByAppendingString:entry[0]] : entry[0];
-        [sheet addAction:[UIAlertAction actionWithTitle:title
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *action) {
-                                                    weakSelf.sort = value;
-                                                    [[NSUserDefaults standardUserDefaults]
-                                                        setInteger:value
-                                                            forKey:kSortKey];
-                                                    [weakSelf reload];
-                                                }]];
+        [menu addItem:entry[0]
+             selected:value == self.sort
+              handler:^{
+                  weakSelf.sort = value;
+                  [[NSUserDefaults standardUserDefaults] setInteger:value forKey:kSortKey];
+                  [weakSelf reload];
+              }];
     }
-    heading(@"Show");
+    [menu addHeading:@"Show"];
     NSArray *filters = @[
         @[ @"All books", @(RDLibraryFilterAll) ],
         @[ @"Currently reading", @(RDLibraryFilterReading) ],
@@ -311,21 +414,19 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
     ];
     for (NSArray *entry in filters) {
         RDLibraryFilter value = (RDLibraryFilter)[entry[1] integerValue];
-        NSString *title =
-            value == self.filter ? [@"✓  " stringByAppendingString:entry[0]] : entry[0];
-        [sheet addAction:[UIAlertAction actionWithTitle:title
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *action) {
-                                                    weakSelf.filter = value;
-                                                    [[NSUserDefaults standardUserDefaults]
-                                                        setInteger:value
-                                                            forKey:kFilterKey];
-                                                    [weakSelf reload];
-                                                }]];
+        [menu addItem:entry[0]
+             selected:value == self.filter
+              handler:^{
+                  weakSelf.filter = value;
+                  [[NSUserDefaults standardUserDefaults] setInteger:value forKey:kFilterKey];
+                  [weakSelf reload];
+              }];
     }
-    sheet.popoverPresentationController.sourceView = self.header.filterButton;
-    sheet.popoverPresentationController.sourceRect = self.header.filterButton.bounds;
-    [self presentViewController:sheet animated:YES completion:nil];
+    UIView *container = self.navigationController.view;
+    [menu showInView:container
+               below:[container convertRect:self.header.filterButton.bounds
+                                   fromView:self.header.filterButton]];
+    self.menu = menu;
 }
 
 // ---- the books ----

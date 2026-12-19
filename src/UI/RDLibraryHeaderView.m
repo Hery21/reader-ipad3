@@ -48,11 +48,10 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         _searchField.leftViewMode = UITextFieldViewModeAlways;
         [self addSubview:_searchField];
 
-        _gridButton = IconButton(self, [RDLibraryIcons grid]);
-        _listButton = IconButton(self, [RDLibraryIcons list]);
+        _viewModeButton = IconButton(self, [RDLibraryIcons list]);
         _filterButton = IconButton(self, [RDLibraryIcons filter]);
         _themeButton = IconButton(self, nil);
-        for (UIButton *round in @[ _filterButton, _themeButton ]) {
+        for (UIButton *round in @[ _viewModeButton, _filterButton, _themeButton ]) {
             round.layer.cornerRadius = kButton / 2;
             round.layer.borderWidth = 1;
         }
@@ -100,7 +99,8 @@ static UILabel *Label(UIView *parent, UIFont *font) {
 
 - (void)setListMode:(BOOL)listMode {
     _listMode = listMode;
-    [self styleToggles];
+    [self.viewModeButton setImage:listMode ? [RDLibraryIcons grid] : [RDLibraryIcons list]
+                         forState:UIControlStateNormal];
 }
 
 - (void)setCustomised:(BOOL)customised {
@@ -120,17 +120,6 @@ static UILabel *Label(UIView *parent, UIFont *font) {
 
 // ---- colours ----
 
-- (void)styleToggles {
-    RDLibraryTheme *theme = self.theme;
-    if (!theme)
-        return;
-    for (UIButton *button in @[ self.gridButton, self.listButton ]) {
-        BOOL active = (button == self.listButton) == self.listMode;
-        button.backgroundColor = active ? theme.activeFill : theme.card;
-        button.tintColor = active ? theme.activeIcon : theme.secondary;
-    }
-}
-
 - (void)applyTheme:(RDLibraryTheme *)theme {
     self.theme = theme;
     self.backgroundColor = theme.background;
@@ -146,11 +135,12 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         initWithString:@"Search your library…"
             attributes:@{NSForegroundColorAttributeName : theme.secondary}];
     self.searchField.leftView.tintColor = theme.secondary;
-    for (UIButton *round in @[ self.filterButton, self.themeButton ]) {
+    for (UIButton *round in @[ self.viewModeButton, self.filterButton, self.themeButton ]) {
         round.layer.borderColor = theme.border.CGColor;
         round.tintColor = theme.text;
     }
     self.filterDot.backgroundColor = theme.accent;
+    // The icon shows where a tap goes: the sun in the dark theme, the moon in the light one.
     [self.themeButton setImage:theme.dark ? [RDLibraryIcons sun] : [RDLibraryIcons moon]
                       forState:UIControlStateNormal];
     self.featuredCard.backgroundColor = theme.card;
@@ -163,7 +153,6 @@ static UILabel *Label(UIView *parent, UIFont *font) {
     self.ring.trackColor = theme.border;
     self.ring.fillColor = theme.accent;
     self.ring.textColor = theme.text;
-    [self styleToggles];
 }
 
 // ---- layout ----
@@ -173,15 +162,13 @@ static UILabel *Label(UIView *parent, UIFont *font) {
     self.themeButton.frame = CGRectMake(right - kButton, y + 4, kButton, kButton);
     self.filterButton.frame =
         CGRectMake(CGRectGetMinX(self.themeButton.frame) - 8 - kButton, y + 4, kButton, kButton);
-    self.listButton.frame =
+    self.viewModeButton.frame =
         CGRectMake(CGRectGetMinX(self.filterButton.frame) - 8 - kButton, y + 4, kButton, kButton);
-    self.gridButton.frame =
-        CGRectMake(CGRectGetMinX(self.listButton.frame) - 4 - kButton, y + 4, kButton, kButton);
     CGSize greeting = [self.greetingLabel sizeThatFits:CGSizeMake(width, 60)];
     self.greetingLabel.frame =
         CGRectMake(kMargin, y + (52 - greeting.height) / 2, greeting.width, greeting.height);
     CGFloat searchX = CGRectGetMaxX(self.greetingLabel.frame) + 24;
-    CGFloat searchWidth = CGRectGetMinX(self.gridButton.frame) - 16 - searchX;
+    CGFloat searchWidth = CGRectGetMinX(self.viewModeButton.frame) - 16 - searchX;
     if (searchWidth >= 240) {
         self.searchField.frame = CGRectMake(searchX, y + 4, searchWidth, kButton);
         y += 52;

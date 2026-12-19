@@ -7,8 +7,8 @@
 /// the books, so it is a plain view the controller places above them.
 @interface RDLibraryHeaderView : UIView
 @property (nonatomic, readonly) UITextField *searchField;
-@property (nonatomic, readonly) UIButton *gridButton;
-@property (nonatomic, readonly) UIButton *listButton;
+/// One button for both views: it shows the icon of the view it switches to.
+@property (nonatomic, readonly) UIButton *viewModeButton;
 @property (nonatomic, readonly) UIButton *filterButton;
 @property (nonatomic, readonly) UIButton *themeButton;
 /// The featured card (a control: touch it to continue) and the button on it.
