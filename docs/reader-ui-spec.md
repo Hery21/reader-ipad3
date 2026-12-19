@@ -61,7 +61,7 @@ Turn" button, "p. 4" page numbers (EPUBs have no pages), fonts such as Literata 
 | Aa panel with every setting | Same settings in a system popover (segmented controls, list) | Restyle into our own card; swatches instead of segments |
 | Contents / Notes sheets | System form sheets with plain table rows | Restyle (themed rows, dots, tint, Delete) |
 | Highlighter mode: button filled, bar stays | Same behaviour; button title gets "✓" and a tint | Restyle (filled amber/orange button) |
-| PDF bar: Turn / Go to Page / Pages / Bookmark / Notes | Same five as text items | Same restyle and icons |
+| PDF bar: Turn / Go to Page / Pages / Bookmark / Notes | Same five as text items | Same restyle and icons; **and much more, see section 8** (the reference's PDF panel is the weakest part: it is the generic grey viewer look) |
 | PDF pin callout | Tap a pin opens the editor at once | **New**: a small callout first (note text, Edit) |
 | Page counter pill, ribbon | Same | Keep |
 | Edge chevrons | None | **New**, short-lived hints (4.9) |
@@ -129,9 +129,7 @@ The Highlighter button is filled with the accent and shows the chosen colour as 
 stays; the drag highlight is drawn in the chosen colour; tap the button to stop. Behaviour as today.
 
 ### 4.7 PDF reader
-The same bar; subtitle "Page 204 of 311"; buttons: **Turn** (opens the Curl / Slide / Scroll choice),
-**Go to Page**, **Pages**, Bookmark, Notes. Pins: tap shows a callout (note text, "Edit" button, the
-page) beside the pin; Edit opens the editor as today. Page pill, ribbon, backdrop #595959 as now.
+See section 8: the PDF reader gets the same bar, themes and tools, and a fuller plan of its own.
 
 ### 4.8 Edge hints
 Faint "‹" and "›" at the middle of the left and right edges, shown for 1.5 s whenever the bar appears
@@ -155,7 +153,7 @@ Faint "‹" and "›" at the middle of the left and right edges, shown for 1.5 s
    note icon.
 3. **Aa panel**: own card with swatches, stepper, segments, fonts.
 4. **Contents and Notes**: themed sheets and rows, Delete swipe style.
-5. **PDF**: bar buttons, pin callout.
+5. **PDF**: see section 8.4 (it follows step 1, the bar).
 6. **Handles**: drag handles for the selection (the riskiest; last, on its own).
 7. Polish from use on the iPad.
 
@@ -169,3 +167,68 @@ Faint "‹" and "›" at the middle of the left and right edges, shown for 1.5 s
 5. **Notes right column**: chapter name (recommended) or the percentage.
 6. **Chrome colour**: follow the reading theme (recommended) or always the library's light/dark.
 7. **Bar over text**: keep covering the first lines while shown (recommended) or push the text down.
+
+## 8. The PDF reader, redone (most of the books are PDFs)
+
+### 8.1 Why it looks different today
+- It was built separately (milestone M6) as a column of page pictures on a plain scroll view, with the
+  system navigation bar and a flat grey backdrop (#595959): the stock "document viewer" look.
+- The EPUB reader draws its own text, so the reading themes (Sepia, Night...) apply to it. A PDF is
+  fixed pictures of pages: nothing about them is themed, so it stays white on grey in every theme.
+- Text size, spacing, margins and font cannot apply to a PDF (the layout is fixed); the Aa panel is not
+  even offered there.
+- The PDF panel in the generated reference (grey backdrop, white page) came from my image prompt, which
+  asked for exactly that, so it looks like Adobe/Chrome. It should be regenerated (prompt in the chat).
+- Features: EPUBs have selection, five highlight colours, notes; PDFs have only page bookmarks and
+  yellow pins. For a library that is mostly PDFs this is the biggest gap in feel.
+
+### 8.2 Principle
+Same bar, same themes, same colours, same tools, same panels as the EPUB reader. Only what a fixed
+layout cannot do is left out (size, spacing, margins, font).
+
+### 8.3 What it becomes
+- **Backdrop** = the reading theme's paper, a touch deeper (about 4% darker) so each page reads as a
+  sheet; the page is a sheet with 6 pt corners and a 1 pt hairline border (theme border colour), no
+  shadow; 16 pt between pages in the scroll.
+- **Page tone**: the theme is applied to the page picture itself, in the drawing step
+  (`RDRenderPDFPageRegion`, blend modes in the bitmap context, no extra cost per frame):
+  White = as is; Sepia and Gray = the page multiplied by the paper colour (white becomes cream, ink
+  stays); Dark, Black, Night = the page inverted and then fitted to the theme's paper and ink (white
+  becomes the paper, black becomes the ink). Limit: photos invert too in the dark themes. Cached
+  pictures are filed per theme; changing theme redraws the pages on screen (old picture shown until
+  the new one is ready).
+- **Bar**: the same `RDReaderBar`. Buttons: **Aa** (panel: Theme, Brightness, Page turn, and two PDF
+  options: Trim margins, Fit width / Fit page), **Pages**, **Go to Page**, **Highlighter**, Bookmark,
+  Notes; "Turn" moves into the Aa panel's Page turn row. Subtitle "Page 204 of 311".
+- **Page scrubber** at the bottom while the bar is shown: a thin track (accent fill) with a draggable
+  knob; dragging shows a bubble with the page number and a small thumbnail of that page, and jumps
+  there on release. It replaces the small "204 / 311" pill, which stays as a brief label while scrolling.
+- **Marker highlights** (new): with the Highlighter on, dragging a finger along the text draws a
+  translucent marker stroke (about 16 pt thick, multiply blend, the five colours), straightened when
+  nearly horizontal. Stored per page as strokes in page-relative coordinates, so they survive zoom and
+  rotation. Tapping a stroke shows the same floating capsule as the EPUB reader (Note | Remove | colour
+  dots). They appear in Notes with a colour dot, a small picture of the marked area (drawn from the
+  page) and "p. 204". PDFs have no text selection on iOS 9 (no PDFKit), so a stroke marks an area, not
+  words: no Define or Copy, and no search by quote. Reading the text itself from a PDF could come
+  later but is unreliable for scanned books.
+- **Pins**: kept, restyled (round accent pin with a pencil); a tap shows a callout with the note text
+  and an Edit button, then the editor, as in 4.7's earlier plan.
+- **Trim margins** (optional): many book PDFs have wide white margins, so the text is small on an iPad.
+  Find each page's content box (look at a small drawing of the page, cached) and fit that to the width.
+  The box-finding is pure arithmetic on pixel bytes, so it is tested on the host first.
+- Curl and Slide page turns stay; each page in them is the same themed sheet.
+
+### 8.4 Build order for the PDF side (after step 1, the shared bar)
+- **P1 Look**: themed backdrop, sheet pages, page tone per theme (+ cache key), Aa panel for PDFs, bar.
+- **P2 Scrubber** with the page bubble and thumbnail.
+- **P3 Marker highlights**: Core store and tests first (strokes per page), then drawing, the highlighter
+  mode, the menu, Notes rows with the area picture.
+- **P4 Trim margins** (Core box-finder, tests first) and Fit page.
+- **P5 Pin callout.**
+
+### 8.5 PDF decisions
+1. **Page tone in the dark themes**: invert whole pages (recommended, simple), or only offer it as an
+   "Invert pages" switch.
+2. **Marker highlights**: build them (recommended, P3) or leave PDFs without highlights.
+3. **Trim margins**: yes (recommended; likely the biggest comfort gain for book PDFs) or later.
+4. **Scrubber thumbnail**: with a preview picture (recommended) or number only.
