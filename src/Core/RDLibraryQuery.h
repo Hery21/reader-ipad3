@@ -1,3 +1,4 @@
+#import "RDEPUBPackage.h"
 #import "RDLibrary.h"
 #import <Foundation/Foundation.h>
 
@@ -48,6 +49,10 @@ typedef NS_ENUM(NSInteger, RDLibraryFilter) {
 /// entries, in order. Nil when there are fewer than two, or the reader is before the first.
 + (nullable NSString *)placeForSpineIndex:(NSUInteger)spineIndex
                         entrySpineIndexes:(NSArray<NSNumber *> *)entrySpineIndexes;
+/// The title of the contents entry the reader is in: the last entry, in order, that points at or
+/// before `spineIndex` (entries that point nowhere are skipped). Nil if there is none.
++ (nullable NSString *)titleForSpineIndex:(NSUInteger)spineIndex
+                                  entries:(nullable NSArray<RDEPUBTOCEntry *> *)entries;
 /// "Page 204 of 311" for the 0-based `page`; nil if there are no pages.
 + (nullable NSString *)placeForPage:(NSUInteger)page of:(NSUInteger)count;
 

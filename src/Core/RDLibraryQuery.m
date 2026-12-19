@@ -186,6 +186,14 @@ static NSComparisonResult ByProgress(RDBook *a, RDBook *b, void *context) {
                                       (unsigned long)entries.count];
 }
 
++ (NSString *)titleForSpineIndex:(NSUInteger)spineIndex entries:(NSArray *)entries {
+    NSString *title = nil;
+    for (RDEPUBTOCEntry *entry in entries)
+        if (entry.spineIndex <= spineIndex) // an entry that goes nowhere is NSNotFound: never <=
+            title = entry.title;
+    return title;
+}
+
 + (NSString *)placeForPage:(NSUInteger)page of:(NSUInteger)count {
     if (count == 0)
         return nil;

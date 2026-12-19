@@ -349,3 +349,32 @@ RDTest(anExcerptIsOneTidyLineCutAtAWord) {
     RDAssertEqualObjects(@"", [RDLibraryQuery excerptOfText:nil maxLength:10]);
     RDAssertEqualObjects(@"", [RDLibraryQuery excerptOfText:@"anything" maxLength:0]);
 }
+
+// ---- the chapter named in the reader's bar ----
+
+static RDEPUBTOCEntry *Entry(NSString *title, NSUInteger level, NSUInteger spine) {
+    return [[RDEPUBTOCEntry alloc] initWithTitle:title
+                                            path:nil
+                                        fragment:nil
+                                           level:level
+                                      spineIndex:spine];
+}
+
+RDTest(theBarNamesTheLastContentsEntryAtOrBeforeTheChapter) {
+    NSArray *entries = [NSArray
+        arrayWithObjects:Entry(@"Cover", 0, 0), Entry(@"Part One", 0, 1), Entry(@"Chapter 1", 1, 1),
+                         Entry(@"Chapter 2", 1, 3), Entry(@"Notes", 0, NSNotFound), nil];
+    RDAssertEqualObjects(@"Cover", [RDLibraryQuery titleForSpineIndex:0 entries:entries]);
+    RDAssertEqualObjects(@"Chapter 1", [RDLibraryQuery titleForSpineIndex:1 entries:entries]);
+    RDAssertEqualObjects(@"Chapter 1", [RDLibraryQuery titleForSpineIndex:2 entries:entries]);
+    RDAssertEqualObjects(@"Chapter 2", [RDLibraryQuery titleForSpineIndex:3 entries:entries]);
+    // An entry that goes nowhere never names a place.
+    RDAssertEqualObjects(@"Chapter 2", [RDLibraryQuery titleForSpineIndex:99 entries:entries]);
+}
+
+RDTest(theBarNamesNothingBeforeTheFirstEntryOrWithoutContents) {
+    NSArray *entries = [NSArray arrayWithObject:Entry(@"Chapter 1", 0, 2)];
+    RDAssertTrue([RDLibraryQuery titleForSpineIndex:1 entries:entries] == nil);
+    RDAssertTrue([RDLibraryQuery titleForSpineIndex:5 entries:[NSArray array]] == nil);
+    RDAssertTrue([RDLibraryQuery titleForSpineIndex:5 entries:nil] == nil);
+}
