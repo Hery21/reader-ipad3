@@ -17,6 +17,7 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
 
 @interface RDLibraryViewController () <UIGestureRecognizerDelegate,
                                        UICollectionViewDelegateFlowLayout, UITextFieldDelegate>
+@property (nonatomic, strong) UICollectionViewFlowLayout *layout;
 @property (nonatomic, strong) RDLibrary *library;
 @property (nonatomic, strong) RDBookCache *cache;
 @property (nonatomic, strong) RDCoverLoader *covers;
@@ -40,8 +41,7 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
 - (instancetype)initWithLibrary:(RDLibrary *)library cache:(RDBookCache *)cache {
     UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
     if ((self = [super initWithCollectionViewLayout:layout])) {
-        self.collectionView = [[RDLibraryCollectionView alloc] initWithFrame:CGRectZero
-                                                        collectionViewLayout:layout];
+        _layout = layout;
         _library = library;
         _cache = cache;
         _covers = [[RDCoverLoader alloc] initWithLibrary:library];
@@ -62,6 +62,17 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
 
 - (BOOL)prefersStatusBarHidden {
     return YES;
+}
+
+/// Our own collection view class, which refuses UIKit's scrolling while the search is being typed.
+- (void)loadView {
+    RDLibraryCollectionView *view =
+        [[RDLibraryCollectionView alloc] initWithFrame:[UIScreen mainScreen].bounds
+                                  collectionViewLayout:self.layout];
+    view.dataSource = self;
+    view.delegate = self;
+    self.collectionView = view;
+    self.view = view;
 }
 
 - (void)viewDidLoad {
