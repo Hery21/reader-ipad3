@@ -100,10 +100,11 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
     return [[self ink] colorWithAlphaComponent:0.55];
 }
 - (UIColor *)accent {
-    return [RDLibraryTheme colorFromHex:self.settings.themeIndex >= 3 ? 0xFFB830 : 0xFF9B2F];
+    return [RDLibraryTheme colorFromHex:self.settings.theme.accentRGB];
 }
+/// Text on the accent: the paper colour (the accent was picked to show on it).
 - (UIColor *)onAccent {
-    return [UIColor colorWithWhite:0.15 alpha:1];
+    return [self paper];
 }
 
 // ---- building ----

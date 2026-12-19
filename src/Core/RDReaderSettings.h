@@ -11,6 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
     NSString *_link;
     unsigned _inkRGB;
     unsigned _paperRGB;
+    unsigned _accentRGB;
 }
 - (instancetype)initWithName:(NSString *)name
                   background:(NSString *)background
@@ -24,6 +25,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// ink, white the paper).
 @property (nonatomic, readonly) unsigned inkRGB;
 @property (nonatomic, readonly) unsigned paperRGB;
+/// The colour for what is switched on or chosen (a selected pill, a button): the theme's link
+/// colour, which was picked to show on its paper. Text on it can be the paper colour.
+@property (nonatomic, readonly) unsigned accentRGB;
 /// The paper a little darker (8%), for what lies behind PDF pages, so each page reads as a sheet.
 @property (nonatomic, readonly) unsigned backdropRGB;
 @end

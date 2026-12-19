@@ -800,15 +800,14 @@ static const NSInteger kPinTag = 452;
                onEdit:(void (^)(void))onEdit {
     [self.callout dismiss];
     RDReaderTheme *theme = self.settings.theme;
-    self.callout =
-        [RDNoteCallout showInView:self.view
-                           anchor:anchor
-                            title:title
-                             text:text
-                            paper:ColorFromRGB(theme.paperRGB)
-                              ink:ColorFromRGB(theme.inkRGB)
-                           accent:ColorFromRGB(self.settings.themeIndex >= 3 ? 0xFFB830 : 0xFF9B2F)
-                           onEdit:onEdit];
+    self.callout = [RDNoteCallout showInView:self.view
+                                      anchor:anchor
+                                       title:title
+                                        text:text
+                                       paper:ColorFromRGB(theme.paperRGB)
+                                         ink:ColorFromRGB(theme.inkRGB)
+                                      accent:ColorFromRGB(self.settings.theme.accentRGB)
+                                      onEdit:onEdit];
 }
 
 - (void)editNoteTitled:(NSString *)title text:(NSString *)text onSave:(void (^)(NSString *))onSave {
@@ -1293,11 +1292,9 @@ static const NSInteger kPinTag = 452;
 
 - (void)colourScrubber {
     RDReaderTheme *theme = self.settings.theme;
-    // The dark themes (Dark, Black, Night) get the amber accent, the light ones the orange.
-    BOOL dark = self.settings.themeIndex >= 3;
     [self.scrubber useInk:ColorFromRGB(theme.inkRGB)
                     paper:ColorFromRGB(theme.paperRGB)
-                   accent:ColorFromRGB(dark ? 0xFFB830 : 0xFF9B2F)];
+                   accent:ColorFromRGB(theme.accentRGB)];
 }
 
 /// Draws a small picture of the page the finger is over, one at a time: when it is done, and the
@@ -1681,8 +1678,7 @@ static const NSInteger kPinTag = 452;
         onClose:^{
             [weakSelf.bar setTool:aa activeColor:nil];
         }];
-    [self.bar setTool:button
-          activeColor:ColorFromRGB(self.settings.themeIndex >= 3 ? 0xFFB830 : 0xFF9B2F)];
+    [self.bar setTool:button activeColor:ColorFromRGB(self.settings.theme.accentRGB)];
 }
 
 - (void)applySettings:(RDReaderSettings *)settings {

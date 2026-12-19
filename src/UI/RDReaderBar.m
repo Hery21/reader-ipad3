@@ -8,6 +8,7 @@ static const CGFloat kButton = 44, kGap = 8, kEdge = 10;
 @property (nonatomic, strong) UILabel *titleLabel, *subtitleLabel;
 @property (nonatomic, strong) NSMutableArray<UIButton *> *tools;
 @property (nonatomic, strong) UIColor *ink;
+@property (nonatomic, strong) UIColor *paper;
 @property (nonatomic) BOOL shown;
 @end
 
@@ -76,13 +77,23 @@ static const CGFloat kButton = 44, kGap = 8, kEdge = 10;
     return button;
 }
 
+/// A pale fill (a highlight colour) takes a dark icon; a strong one (a theme's accent) takes the
+/// paper.
 - (void)setTool:(UIButton *)tool activeColor:(UIColor *)color {
     tool.backgroundColor = color ?: [UIColor clearColor];
-    tool.tintColor = color ? [UIColor colorWithWhite:0.15 alpha:1] : self.ink;
+    if (!color) {
+        tool.tintColor = self.ink;
+        return;
+    }
+    CGFloat r, g, b, a;
+    [color getRed:&r green:&g blue:&b alpha:&a];
+    BOOL pale = 0.299 * r + 0.587 * g + 0.114 * b > 0.6;
+    tool.tintColor = pale ? [UIColor colorWithWhite:0.15 alpha:1] : self.paper;
 }
 
 - (void)useInk:(UIColor *)ink paper:(UIColor *)paper {
     self.ink = ink;
+    self.paper = paper;
     self.backgroundColor = [paper colorWithAlphaComponent:0.95];
     self.layer.borderColor = [ink colorWithAlphaComponent:0.14].CGColor;
     self.titleLabel.textColor = ink;

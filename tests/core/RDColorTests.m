@@ -49,3 +49,15 @@ RDTest(everyThemeHasInkPaperAndAnInsetBackdropForPDFPages) {
     for (RDReaderTheme *theme in themes)
         RDAssertTrue(theme.inkRGB != theme.paperRGB);
 }
+
+RDTest(everyThemeHasAnAccentThatIsItsOwnLinkColour) {
+    NSArray *themes = [RDReaderSettings themes];
+    RDAssertEqualInt(0x1C5FB5, [[themes objectAtIndex:0] accentRGB]); // White: blue
+    RDAssertEqualInt(0x8A4B1F, [[themes objectAtIndex:1] accentRGB]); // Sepia: brown
+    RDAssertEqualInt(0x6F8FC9, [[themes objectAtIndex:5] accentRGB]); // Night: periwinkle
+    for (RDReaderTheme *theme in themes) {
+        // It must show on its own paper.
+        RDAssertTrue(theme.accentRGB != theme.paperRGB);
+        RDAssertTrue(theme.accentRGB != theme.inkRGB);
+    }
+}

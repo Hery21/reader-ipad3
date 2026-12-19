@@ -225,41 +225,53 @@ static UIBezierPath *RibbonPath(void) {
     });
 }
 
+/// A 30 x 30 pt template image drawn by `draw` (in black).
+static UIImage *LargeIcon(void (^draw)(void)) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(30, 30), NO, 0);
+    [[UIColor blackColor] set];
+    draw();
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
+// The page turns draw sheets of paper as they are: upright rectangles, 3 wide to 4 tall.
+
 + (UIImage *)curlTurn {
-    return Icon(^{
+    return LargeIcon(^{
         UIBezierPath *page = [UIBezierPath bezierPath];
-        [page moveToPoint:CGPointMake(6, 3.5)];
-        [page addLineToPoint:CGPointMake(18, 3.5)];
-        [page addLineToPoint:CGPointMake(18, 14)];
-        [page addLineToPoint:CGPointMake(11, 20.5)];
-        [page addLineToPoint:CGPointMake(6, 20.5)];
+        [page moveToPoint:CGPointMake(7.5, 5)];
+        [page addLineToPoint:CGPointMake(22.5, 5)];
+        [page addLineToPoint:CGPointMake(22.5, 17.5)];
+        [page addLineToPoint:CGPointMake(15, 25)];
+        [page addLineToPoint:CGPointMake(7.5, 25)];
         [page closePath];
         page.lineJoinStyle = kCGLineJoinRound;
         Stroke(page);
         // The turned-up corner.
         UIBezierPath *fold = [UIBezierPath bezierPath];
-        [fold moveToPoint:CGPointMake(18, 14)];
-        [fold addLineToPoint:CGPointMake(11, 14)];
-        [fold addLineToPoint:CGPointMake(11, 20.5)];
+        [fold moveToPoint:CGPointMake(22.5, 17.5)];
+        [fold addLineToPoint:CGPointMake(15, 17.5)];
+        [fold addLineToPoint:CGPointMake(15, 25)];
         fold.lineJoinStyle = kCGLineJoinRound;
         Stroke(fold);
     });
 }
 
 + (UIImage *)slideTurn {
-    return Icon(^{
-        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.5, 6.5, 8, 11)
+    return LargeIcon(^{
+        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.5, 8, 10.5, 14)
                                           cornerRadius:1.5]);
-        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(13.5, 6.5, 8, 11)
+        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(17, 8, 10.5, 14)
                                           cornerRadius:1.5]);
     });
 }
 
 + (UIImage *)scrollTurn {
-    return Icon(^{
-        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(6.5, 2.5, 11, 8)
+    return LargeIcon(^{
+        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(10.5, 1.5, 9, 12)
                                           cornerRadius:1.5]);
-        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(6.5, 13.5, 11, 8)
+        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(10.5, 16.5, 9, 12)
                                           cornerRadius:1.5]);
     });
 }

@@ -20,6 +20,7 @@ static double Clamped(double value, double low, double high, double fallback) {
 @synthesize link = _link;
 @synthesize inkRGB = _inkRGB;
 @synthesize paperRGB = _paperRGB;
+@synthesize accentRGB = _accentRGB;
 
 - (instancetype)initWithName:(NSString *)name
                   background:(NSString *)background
@@ -34,6 +35,8 @@ static double Clamped(double value, double low, double high, double fallback) {
         _paperRGB = 0xFFFFFF;
         [RDColor parseHex:text rgb:&_inkRGB];
         [RDColor parseHex:background rgb:&_paperRGB];
+        _accentRGB = 0x808080;
+        [RDColor parseHex:link rgb:&_accentRGB];
     }
     return self;
 }

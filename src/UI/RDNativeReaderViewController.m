@@ -1120,17 +1120,17 @@ static NSArray *HighlightColorNames(void) {
     __weak typeof(self) weakSelf = self;
     RDReaderTheme *theme = self.settings.theme;
     [self.callout dismiss];
-    self.callout = [RDNoteCallout
-        showInView:self.view
-            anchor:[page convertRect:[page iconRectForNotes:@[ note ]] toView:self.view]
-             title:[RDLibraryQuery excerptOfText:note.quote maxLength:70]
-              text:note.note
-             paper:[RDLibraryTheme colorFromHex:theme.paperRGB]
-               ink:[RDLibraryTheme colorFromHex:theme.inkRGB]
-            accent:[RDLibraryTheme colorFromHex:self.settings.themeIndex >= 3 ? 0xFFB830 : 0xFF9B2F]
-            onEdit:^{
-                [weakSelf openNoteForHighlight:note];
-            }];
+    self.callout = [RDNoteCallout showInView:self.view
+                                      anchor:[page convertRect:[page iconRectForNotes:@[ note ]]
+                                                        toView:self.view]
+                                       title:[RDLibraryQuery excerptOfText:note.quote maxLength:70]
+                                        text:note.note
+                                       paper:[RDLibraryTheme colorFromHex:theme.paperRGB]
+                                         ink:[RDLibraryTheme colorFromHex:theme.inkRGB]
+                                      accent:[RDLibraryTheme colorFromHex:theme.accentRGB]
+                                      onEdit:^{
+                                          [weakSelf openNoteForHighlight:note];
+                                      }];
 }
 
 /// Several notes share one margin icon: pick which to open.
@@ -1335,8 +1335,7 @@ static NSArray *HighlightColorNames(void) {
             [weakSelf.bar setTool:aa activeColor:nil];
         }];
     [self.bar setTool:button
-          activeColor:[RDLibraryTheme
-                          colorFromHex:self.settings.themeIndex >= 3 ? 0xFFB830 : 0xFF9B2F]];
+          activeColor:[RDLibraryTheme colorFromHex:self.settings.theme.accentRGB]];
 }
 
 - (void)applySettings:(RDReaderSettings *)settings {
