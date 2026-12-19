@@ -11,15 +11,15 @@ A personal EPUB/PDF reader for the user's own **iPad 3 (A5X, 32-bit armv7, iOS 9
 
 ## Where we are (Dec 19 2026)
 
-M0-M2 done (222 host tests). **M3 changed direction on Dec 19**: the web-view reader could not get smooth on the iPad 3, so EPUBs now open in a **native reader** modelled on KyBook (`docs/kybook-reader-architecture.md`): `RDTextFlow` (Core) turns chapter XHTML into text + style runs with source offsets, `RDTextChapter` lays it out in pages with TextKit, `RDNativeReaderViewController` turns pages with a page curl. It is **built and installed but not yet verified on the iPad**. The web reader (`RDReaderViewController`, `RDPageStore`, `RDPageRenderer`, `web/`) is still in the tree, unused, until the native one is proven; then delete it. Next: verify with the user, then the settings panel, then highlights (TextKit selection is our own now, like KyBook's).
+M0-M2 done. **M3 is done with a native reader** (the web-view reader was too slow on the iPad 3 and was deleted on Dec 19; the last commit that has it is `746c770`): `RDTextFlow` (Core) turns chapter XHTML into text + style runs with source offsets, `RDTextChapter` lays it out in pages with TextKit (one container per page), `RDNativeReaderViewController` turns pages with a double-sided page curl, `RDSettingsViewController` changes theme/font/size/spacing/margins/brightness. Seen working on the iPad. See `docs/kybook-reader-architecture.md` for the model. Next: **M4 annotations** (selection is our own now: TextKit has no selection for a drawn page).
 
 ## Commands
 
-- `make check` — format check + Core tests (host, ObjC/GNUstep) + web tests (node/jsdom) + device build. **Run before every commit.** `make test`, `make test-core`, `make test-web`, `make format`.
+- `make check` — format check + Core tests (host, ObjC/GNUstep) + device build. **Run before every commit.** `make test`, `make test-core`, `make format`.
 - `./deploy.sh` — build and install on the USB-connected iPad (it must be jailbroken: re-run **Carbon** after every reboot). `./deploy.sh --tests` also runs the Core tests on the iPad (open the app once).
 - Books go in `/var/mobile/Media/451/Inbox/` (`afcclient put file.epub /451/Inbox/file.epub`); the app imports them when it opens.
 - Read the app on the device: `idevicesyslog --syslog-relay -m 'RD '` (replays recent history); crashes: `idevicecrashreport -e -k <dir>`. Details in `docs/environment.md`.
-- Mutation check a guard: `python3 -I tools/mutate.py <file> "<label>" "<old text>" "<new text>"` (Core) or `tools/mutate_js.py` (web).
+- Mutation check a guard: `python3 -I tools/mutate.py <file> "<label>" "<old text>" "<new text>"`.
 - Commit with `git -c user.name=Hery21 -c user.email=Hery21@users.noreply.github.com commit ...` (no git identity is configured), subject `subsystem: imperative description` (`core`, `web`, `ui`, `build`, `docs`, `test`), plus the `Co-Authored-By` trailer the harness asks for. Keep commits small and meaningful.
 
 ## Rules for this repo
@@ -32,4 +32,4 @@ M0-M2 done (222 host tests). **M3 changed direction on Dec 19**: the web-view re
 
 ## Layout
 
-`src/Core/` logic · `src/UI/` screens, page store and renderer · `web/` page-side JS (ES5) · `tests/core`, `tests/web`, `tests/fixtures` · `samples/` (gitignored real books) · `tools/` mutation helpers · `docs/` · `Resources/Info.plist` · `Makefile`, `build-ipa.sh`, `deploy.sh`.
+`src/Core/` logic · `src/UI/` screens, TextKit layout and drawing · `tests/core`, `tests/fixtures` · `samples/` (gitignored real books) · `tools/` mutation helpers · `docs/` · `Resources/Info.plist` · `Makefile`, `build-ipa.sh`, `deploy.sh`.

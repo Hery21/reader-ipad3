@@ -7,7 +7,7 @@ APPLICATION_NAME = Reader
 Reader_FILES = $(wildcard src/UI/*.m src/Core/*.m)
 Reader_FRAMEWORKS = UIKit
 Reader_LIBRARIES = z
-Reader_RESOURCE_DIRS = Resources web
+Reader_RESOURCE_DIRS = Resources
 Reader_CFLAGS = -fobjc-arc -Isrc/Core -Wall -Werror
 # `make DEVICE_TESTS=1` also builds the Core tests into the app so they can run on the iPad (see docs/plan.md).
 ifneq ($(DEVICE_TESTS),)
@@ -21,15 +21,13 @@ include $(THEOS_MAKE_PATH)/application.mk
 FORMAT_FILES = $(wildcard src/*/*.m src/*/*.h tests/core/*.m tests/core/*.h)
 CLANG_FORMAT = $(THEOS)/toolchain/linux/iphone/bin/clang-format
 
-.PHONY: check test test-core test-web format format-check
+.PHONY: check test test-core format format-check
 # Everything that must be green before a commit: formatting, both test suites, and the device build.
 check: format-check test
 	@$(MAKE) --no-print-directory all
-test: test-core test-web
+test: test-core
 test-core:
 	@$(MAKE) --no-print-directory -C tests test-core
-test-web:
-	@npm test --silent
 format:
 	@$(CLANG_FORMAT) -i $(FORMAT_FILES)
 format-check:

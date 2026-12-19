@@ -1,10 +1,6 @@
 #import "RDReaderSettings.h"
 #import "RDTest.h"
 
-static BOOL Contains(NSString *text, NSString *part) {
-    return [text rangeOfString:part].location != NSNotFound;
-}
-
 RDTest(settingsStartWithSensibleDefaults) {
     RDReaderSettings *settings = [RDReaderSettings defaultSettings];
     RDAssertEqualInt(1, settings.themeIndex); // sepia
@@ -41,57 +37,6 @@ RDTest(thereAreFontChoicesAndTheFirstIsTheBooksOwn) {
     RDAssertTrue([[fonts objectAtIndex:0] cssFamily] == nil);
     for (NSUInteger i = 1; i < fonts.count; i++)
         RDAssertTrue([[[fonts objectAtIndex:i] cssFamily] length] > 0);
-}
-
-RDTest(cssCarriesTheThemeSizeAndSpacing) {
-    RDReaderSettings *settings = [RDReaderSettings defaultSettings];
-    [settings setThemeIndex:3
-                  fontIndex:1
-                   fontSize:26
-                lineSpacing:1.7
-                     margin:64
-                      paged:NO
-                 brightness:0.4];
-    RDReaderTheme *dark = [[RDReaderSettings themes] objectAtIndex:3];
-    NSString *css = [settings css];
-    RDAssertTrue(Contains(css, dark.background));
-    RDAssertTrue(Contains(css, dark.text));
-    RDAssertTrue(Contains(css, dark.link));
-    RDAssertTrue(Contains(css, @"font-size: 26px"));
-    RDAssertTrue(Contains(css, @"line-height: 1.7"));
-    RDAssertTrue(Contains(css, [[[RDReaderSettings fonts] objectAtIndex:1] cssFamily]));
-}
-
-RDTest(cssColoursTheBodyAndEverythingInsideIt) {
-    RDReaderSettings *settings = [RDReaderSettings defaultSettings];
-    NSString *textColor = [NSString stringWithFormat:@"color: %@ !important", settings.theme.text];
-    NSString *bodyRule = nil, *everythingRule = nil;
-    for (NSString *line in [[settings css] componentsSeparatedByString:@"\n"]) {
-        if ([line hasPrefix:@"body {"])
-            bodyRule = line;
-        if ([line hasPrefix:@"body * {"])
-            everythingRule = line;
-    }
-    RDAssertTrue(Contains(bodyRule, textColor));
-    RDAssertTrue(Contains(everythingRule, textColor));
-}
-
-RDTest(theOriginalFontLeavesTheBooksFontAlone) {
-    RDReaderSettings *settings = [RDReaderSettings defaultSettings];
-    RDAssertTrue(!Contains([settings css], @"font-family"));
-    [settings setThemeIndex:1
-                  fontIndex:2
-                   fontSize:20
-                lineSpacing:1.5
-                     margin:48
-                      paged:YES
-                 brightness:-1];
-    RDAssertTrue(Contains([settings css], @"font-family"));
-}
-
-RDTest(cssKeepsImagesInsideThePage) {
-    NSString *css = [[RDReaderSettings defaultSettings] css];
-    RDAssertTrue(Contains(css, @"max-width"));
 }
 
 RDTest(outOfRangeValuesAreClamped) {

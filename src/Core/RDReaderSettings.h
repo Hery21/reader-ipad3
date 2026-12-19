@@ -88,10 +88,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// only good for the layout they were taken with, so they are filed under this.
 - (NSString *)layoutKey;
 
-/// The stylesheet to apply to a chapter: colours, size, line spacing, margins, and images kept
-/// inside the page.
-- (NSString *)css;
-
 @end
 
 NS_ASSUME_NONNULL_END
