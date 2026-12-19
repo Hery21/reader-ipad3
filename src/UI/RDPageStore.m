@@ -56,6 +56,54 @@
     });
 }
 
++ (UIImage *)captureView:(UIView *)view {
+    CGSize size = view.bounds.size;
+    UIGraphicsBeginImageContextWithOptions(size, YES, 0);
+    [view drawViewHierarchyInRect:CGRectMake(0, 0, size.width, size.height) afterScreenUpdates:NO];
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
++ (RDPaintResult)checkPicture:(UIImage *)image background:(UIColor *)background {
+    enum { kGrid = 16 };
+    uint8_t cells[kGrid * kGrid * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context =
+        CGBitmapContextCreate(cells, kGrid, kGrid, 8, kGrid * 4, space,
+                              kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!context || !image.CGImage) {
+        if (context)
+            CGContextRelease(context);
+        return RDPaintResultBadMargins;
+    }
+    CGContextSetInterpolationQuality(
+        context, kCGInterpolationMedium); // averages the page down into the grid
+    CGContextDrawImage(context, CGRectMake(0, 0, kGrid, kGrid), image.CGImage);
+    CGContextRelease(context);
+    CGFloat red = 0, green = 0, blue = 0, alpha = 0;
+    [background getRed:&red green:&green blue:&blue alpha:&alpha];
+    return [RDPaintCheck checkGrid:[NSData dataWithBytes:cells length:sizeof cells]
+                           columns:kGrid
+                              rows:kGrid
+                     backgroundRed:(uint8_t)lround(red * 255)
+                             green:(uint8_t)lround(green * 255)
+                              blue:(uint8_t)lround(blue * 255)];
+}
+
+- (void)storeMarkerForKey:(NSString *)key {
+    NSString *path = [self pathForKey:key];
+    dispatch_async(self.queue, ^{
+        NSFileManager *files = [NSFileManager defaultManager];
+        if ([files createDirectoryAtPath:[path stringByDeletingLastPathComponent]
+                withIntermediateDirectories:YES
+                                 attributes:nil
+                                      error:NULL])
+            [[NSData data] writeToFile:path atomically:YES];
+    });
+}
+
 - (void)removeOtherLayoutsInBookFolder:(NSString *)bookFolder keeping:(NSString *)layoutFolder {
     NSString *book = [self pathForKey:bookFolder], *keep = [layoutFolder lastPathComponent];
     dispatch_async(self.queue, ^{

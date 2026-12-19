@@ -12,6 +12,7 @@
   var config = null, ready = false, screens = 1, step = 1;
   var position = Position.create();
   var settleTimer = null;
+  var timings = {}; // how long each stage of the last layout took, for the app's log
   var held = false; // the app is moving the page on purpose (pre-painting a neighbour): not a reader's move
 
   // One iframe per message: assigning window.location twice in one turn loses the first.
@@ -130,6 +131,7 @@
       textLength: root.textContent.length,
       scrollY: window.pageYOffset,
       scrollHeight: document.documentElement.scrollHeight,
+      timings: timings,
       // for diagnosing layout problems on the device
       innerWidth: window.innerWidth,
       innerHeight: window.innerHeight,
@@ -182,9 +184,12 @@
     start: function (c) {
       config = c;
       ready = false;
+      var began = Date.now();
       whenSized(c, function () {
+        timings.sizedMs = Date.now() - began;
         ensureLayoutStyle();
         applyLayout();
+        timings.layoutMs = Date.now() - began - timings.sizedMs;
         if (c.atEnd) {
           placeAt(Math.max(0, textEnd() - 1), true);
           var first = firstVisibleOffset();
@@ -192,6 +197,7 @@
         } else {
           placeAt(c.offset || 0, false);
         }
+        timings.totalMs = Date.now() - began;
         ready = true;
         post('ready', describe());
       });
@@ -202,9 +208,13 @@
       var anchor = position.anchor();
       ready = false;
       config = c;
+      var began = Date.now();
       whenSized(c, function () {
+        timings.sizedMs = Date.now() - began;
         applyLayout();
+        timings.layoutMs = Date.now() - began - timings.sizedMs;
         placeAt(anchor, false);
+        timings.totalMs = Date.now() - began;
         ready = true;
         post('ready', describe());
       });
