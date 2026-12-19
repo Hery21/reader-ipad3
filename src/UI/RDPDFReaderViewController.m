@@ -1,6 +1,7 @@
 #import "RDPDFReaderViewController.h"
 #import "RDAnnotationStore.h"
 #import "RDAnnotationsViewController.h"
+#import "RDLibraryQuery.h"
 #import "RDNoteViewController.h"
 #import "RDPDFDrawPlan.h"
 #import "RDPDFLayout.h"
@@ -1121,6 +1122,8 @@ static const NSInteger kPinTag = 452;
     double progress = (self.currentPage + self.currentFraction) / self.pageSizes.count;
     [self.library recordReadingOfBook:self.book
                              progress:progress
+                                place:[RDLibraryQuery placeForPage:self.currentPage
+                                                                of:self.pageSizes.count]
                                    at:[[NSDate date] timeIntervalSince1970]];
     if (![self.library save:&error])
         NSLog(@"RD could not save the library: %@", error);

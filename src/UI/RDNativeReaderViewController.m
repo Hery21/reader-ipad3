@@ -4,6 +4,7 @@
 #import "RDChapterHTML.h"
 #import "RDContentsViewController.h"
 #import "RDEPUBPackage.h"
+#import "RDLibraryQuery.h"
 #import "RDLocation.h"
 #import "RDNoteViewController.h"
 #import "RDPageOverlap.h"
@@ -1287,6 +1288,15 @@ static NSArray *HighlightColorNames(void) {
 
 // ---- saving ----
 
+/// The spine positions of the contents' top-level entries, for "Chapter 7 of 14".
+- (NSArray<NSNumber *> *)topLevelEntries {
+    NSMutableArray *spines = [NSMutableArray array];
+    for (RDEPUBTOCEntry *entry in self.package.toc)
+        if (entry.level == 0 && entry.spineIndex != NSNotFound)
+            [spines addObject:@(entry.spineIndex)];
+    return spines;
+}
+
 - (void)saveNow {
     if (!self.opened)
         return;
@@ -1296,6 +1306,8 @@ static NSArray *HighlightColorNames(void) {
         NSLog(@"RD could not save the reading position: %@", error);
     [self.library recordReadingOfBook:self.book
                              progress:[self.bookProgress fractionAtLocation:self.anchor]
+                                place:[RDLibraryQuery placeForSpineIndex:self.anchor.spineIndex
+                                                       entrySpineIndexes:self.topLevelEntries]
                                    at:[[NSDate date] timeIntervalSince1970]];
     if (![self.library save:&error])
         NSLog(@"RD could not save the library: %@", error);

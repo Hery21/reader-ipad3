@@ -24,7 +24,7 @@ the native reader follows in `kybook-reader-architecture.md`.
 | M0-M2 | Done (harness, spikes, Core). |
 | M3 EPUB reader | **Done, native** (the web-view reader was deleted on Dec 19; last in `746c770`). Seen working. |
 | M4 annotations | Done: selection, Copy/Define, highlights in 5 colours, notes with margin icons, highlighter mode, bookmarks, notes list, repair by quote. Seen working except the repair (needs a changed book). |
-| M5 library | Done: cover grid, sort, hold to delete, Open in..., `push-book.sh`. Seen working except Open in... and PDF covers. |
+| M5 library | Done: cover grid, hold to delete, Open in..., `push-book.sh`. Redesigned Dec 20 (Sunrise/Midnight, search, list/grid, filter, Continue-reading card): built, not yet seen on the iPad (`docs/library-ui-spec.md`). |
 | M6 PDF reader | Done: page column, sharpen cheap pages, Go to Page, Pages thumbnails, bookmarks. **Built, not yet seen:** note pins, PDF notes list, sharp zoomed-in pieces. |
 | M7 polish | Device checklist written (`device-checklist.md`, with ✓/☐). Not done: a long memory soak, Core tests on the iPad for this build. |
 
@@ -32,7 +32,7 @@ the native reader follows in `kybook-reader-architecture.md`.
 
 - `src/Core/` (Foundation only, host-tested, see the host rules in `plan.md`):
   - Books and storage: `RDSHA1`, `RDZipArchive`, `RDXMLElement` (has `content`: text and elements
-    in order), `RDEPUBPackage`, `RDBookCache` (unpacked EPUBs), `RDLibrary` (+`RDBook`), `RDInbox`,
+    in order), `RDLibraryQuery` (search, filter, sorts, featured book, greeting, dates, places), `RDEPUBPackage`, `RDBookCache` (unpacked EPUBs), `RDLibrary` (+`RDBook`), `RDInbox`,
     `RDJSONFile`, `RDAnnotationStore` (highlights, notes, bookmarks, PDF pins, position;
     `bookmarksInSpine:from:to:`, `annotationsInReadingOrder`, `pdfMarksInPageOrder`).
   - Places: `RDLocation` + `RDBookProgress`; `RDChapterHTML` (only `textLengthOfChapterData:` now,
@@ -46,7 +46,10 @@ the native reader follows in `kybook-reader-architecture.md`.
 - `src/UI/`:
   - `RDAppDelegate` (library, inbox on launch and on return, Open in..., deletes the old web
     reader's page pictures once).
-  - Library: `RDLibraryViewController`, `RDBookCell`.
+  - Library: `RDLibraryViewController` (header view above a flow-layout collection; grid or list),
+    `RDLibraryHeaderView`, `RDBookCell`, `RDBookRowCell`, `RDProgressRingView`, `RDLibraryTheme`,
+    `RDLibraryIcons` (drawn in code), `RDCoverLoader` (covers, PDF first pages, drawn stand-ins).
+    Each book keeps a `place` label ("Chapter 7 of 14") written by the readers when they save.
   - EPUB: `RDNativeReaderViewController` (the heart), `RDTextChapter` (TextKit: one
     `NSTextContainer` per page on one `NSLayoutManager`), `RDTextPageView` (+`RDTextPageBackView`),
     `RDSettingsViewController`, `RDContentsViewController`, `RDNoteViewController`,

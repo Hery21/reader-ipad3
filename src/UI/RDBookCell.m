@@ -1,27 +1,54 @@
 #import "RDBookCell.h"
+#import "RDLibraryQuery.h"
+
+static const CGFloat kBarHeight = 4, kLabelWidth = 62;
+
+@interface RDBookCell ()
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UILabel *percentLabel;
+@property (nonatomic, strong) UILabel *pdfBadge;
+@property (nonatomic, strong) UIView *barTrack;
+@property (nonatomic, strong) UIView *barFill;
+@property (nonatomic) double progress;
+@end
 
 @implementation RDBookCell
 
++ (CGFloat)heightForWidth:(CGFloat)width {
+    return floor(width * 1.5) + 10 + 18 + 6 + 16;
+}
+
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        CGFloat width = frame.size.width, coverHeight = floor(width * 1.5);
-        _coverView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, width, coverHeight)];
-        _coverView.contentMode = UIViewContentModeScaleAspectFill;
-        _coverView.clipsToBounds = YES;
-        _coverView.backgroundColor = [UIColor colorWithWhite:0.9 alpha:1];
-        _coverView.layer.borderColor = [UIColor colorWithWhite:0.8 alpha:1].CGColor;
-        _coverView.layer.borderWidth = 0.5;
+        _coverView = [[UIImageView alloc] init];
+        _coverView.layer.borderWidth = 0.5; // no masking: the corners are in the picture
+        _coverView.layer.cornerRadius = 8;
         [self.contentView addSubview:_coverView];
 
-        _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, coverHeight + 6, width, 36)];
-        _titleLabel.font = [UIFont systemFontOfSize:13];
-        _titleLabel.numberOfLines = 2;
+        _pdfBadge = [[UILabel alloc] init];
+        _pdfBadge.text = @"PDF";
+        _pdfBadge.font = [UIFont boldSystemFontOfSize:10];
+        _pdfBadge.textAlignment = NSTextAlignmentCenter;
+        _pdfBadge.textColor = [UIColor whiteColor];
+        _pdfBadge.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+        _pdfBadge.layer.cornerRadius = 4;
+        _pdfBadge.clipsToBounds = YES;
+        [self.contentView addSubview:_pdfBadge];
+
+        _titleLabel = [[UILabel alloc] init];
+        _titleLabel.font = [UIFont systemFontOfSize:14];
         [self.contentView addSubview:_titleLabel];
 
-        _progressLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, coverHeight + 42, width, 16)];
-        _progressLabel.font = [UIFont systemFontOfSize:11];
-        _progressLabel.textColor = [UIColor grayColor];
-        [self.contentView addSubview:_progressLabel];
+        _barTrack = [[UIView alloc] init];
+        _barTrack.layer.cornerRadius = kBarHeight / 2;
+        [self.contentView addSubview:_barTrack];
+        _barFill = [[UIView alloc] init];
+        _barFill.layer.cornerRadius = kBarHeight / 2;
+        [_barTrack addSubview:_barFill];
+        _percentLabel = [[UILabel alloc] init];
+        _percentLabel.font = [UIFont systemFontOfSize:12];
+        _percentLabel.textAlignment = NSTextAlignmentRight;
+        [self.contentView addSubview:_percentLabel];
     }
     return self;
 }
@@ -30,6 +57,40 @@
     [super prepareForReuse];
     self.coverView.image = nil;
     self.bookIdentifier = nil;
+}
+
+- (void)configureWithBook:(RDBook *)book theme:(RDLibraryTheme *)theme {
+    self.bookIdentifier = book.identifier;
+    self.coverView.layer.borderColor = theme.border.CGColor;
+    self.titleLabel.text = book.title;
+    self.titleLabel.textColor = theme.text;
+    self.barTrack.backgroundColor = theme.border;
+    self.barFill.backgroundColor = theme.accent;
+    self.percentLabel.textColor = theme.secondary;
+    self.pdfBadge.hidden = book.format != RDBookFormatPDF;
+    RDBookStatus status = [RDLibraryQuery statusOfBook:book];
+    self.percentLabel.text =
+        status == RDBookStatusNew
+            ? @"New"
+            : (status == RDBookStatusFinished
+                   ? @"Finished"
+                   : [NSString stringWithFormat:@"%.0f%%", book.progress * 100]);
+    self.progress = book.progress;
+    [self setNeedsLayout];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width = self.contentView.bounds.size.width, coverHeight = floor(width * 1.5);
+    self.coverView.frame = CGRectMake(0, 0, width, coverHeight);
+    self.pdfBadge.frame = CGRectMake(8, coverHeight - 26, 38, 18);
+    self.titleLabel.frame = CGRectMake(0, coverHeight + 10, width, 18);
+    CGFloat rowTop = coverHeight + 10 + 18 + 6;
+    self.barTrack.frame =
+        CGRectMake(0, rowTop + (16 - kBarHeight) / 2, width - kLabelWidth - 8, kBarHeight);
+    self.percentLabel.frame = CGRectMake(width - kLabelWidth, rowTop, kLabelWidth, 16);
+    self.barFill.frame = CGRectMake(
+        0, 0, self.barTrack.bounds.size.width * MAX(0, MIN(1, self.progress)), kBarHeight);
 }
 
 @end

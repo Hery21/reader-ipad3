@@ -4,8 +4,12 @@ One Library screen, two colour themes. Layout of the dark mockup ("Midnight"), l
 one ("Sunrise"). Mockups: `docs/mockups/library-light.webp` and `library-dark.webp` (generated
 pictures: the layout and style are the reference, the book art in them is not).
 
-Status: **spec only, nothing built.** It replaces the current library screen
-(`RDLibraryViewController`, `RDBookCell`). Build order is in section 10.
+Status: **built** (Dec 20 2026; seen on the iPad: not yet, see `device-checklist.md`). It replaced the
+old library screen. Built as specified, with these choices made on the way: the status bar is
+hidden on this screen (as in the readers); the featured card is hidden while a search is typed; the
+header is a view above the books (so typing in the search never rebuilds it); a small "PDF" tag sits
+on PDF covers; the three open decisions went the recommended way (Georgia + system fonts, one-line
+title under each cover, light first).
 
 ## 1. What changed from the first draft of this spec
 

@@ -77,3 +77,22 @@ fetches any crash.
 - ☐ A large image-heavy PDF (The Broken Buddha): jump around with Go to Page and Pages; no crash.
 - ☐ `./deploy.sh --tests`, open the app once: the Core tests pass on the iPad too (then
   `./deploy.sh` to put the normal app back).
+
+## Library screen (Sunrise and Midnight, spec: `docs/library-ui-spec.md`)
+
+- ☐ Light and dark look like the mockups (`docs/mockups/`); the sun/moon button switches and the
+  choice is kept after closing the app.
+- ☐ Greeting matches the time of day. Search narrows as you type (title or author, no accents
+  needed); ✕ clears; "No books match" with its Clear button.
+- ☐ Grid/list buttons switch the view and are remembered; the list shows cover, title, author,
+  progress and "Last read: …".
+- ☐ Filter button: sort (6) and show (4) choices work, a ✓ marks the current ones, a dot shows on
+  the button when they are not the defaults; remembered.
+- ☐ "Continue reading" card appears only for a book in progress (hidden while searching and when
+  nothing is in progress), shows the right percent ring and "Chapter n of m" / "Page n of m" (after
+  the book has been opened once with this build), and opens the book at its place.
+- ☐ Rotating: 5 columns landscape, 4 portrait; the search moves to its own line in portrait.
+- ☐ Books without a cover get a flat coloured cover with a sun and hills; PDFs show their first page
+  and a PDF tag. 25+ books scroll smoothly.
+- ☐ Hold-to-delete, import from the Inbox and "Open in 451" still work; the reader's top bar still
+  shows and hides, and coming back to the library hides the bar again without a flicker.
