@@ -303,7 +303,11 @@ static const NSUInteger kChaptersKept = 4;
 }
 
 - (RDTextPageView *)currentPage {
-    return (RDTextPageView *)self.pager.viewControllers.firstObject.view;
+    // Found by type: during and after an animated turn the pager may also hold a page back.
+    for (UIViewController *controller in self.pager.viewControllers)
+        if ([controller.view isKindOfClass:[RDTextPageView class]])
+            return (RDTextPageView *)controller.view;
+    return nil;
 }
 
 // Pages are double-sided so the curl shows our own back (theme paper) instead of iOS's white:
@@ -369,6 +373,8 @@ static const NSUInteger kChaptersKept = 4;
 /// The reader turned to another page: it becomes the anchor.
 - (void)readerMovedToCurrentPage {
     RDTextPageView *page = self.currentPage;
+    if (!page)
+        return; // never record a made-up place
     NSUInteger start = [page.chapter characterRangeOfPage:page.page].location;
     self.anchor = [RDLocation locationWithSpineIndex:page.chapterIndex
                                               offset:[page.chapter.flow sourceOffsetAtIndex:start]];
@@ -400,7 +406,9 @@ static const NSUInteger kChaptersKept = 4;
         return;
     self.turning = YES;
     __weak typeof(self) weakSelf = self;
-    [self.pager setViewControllers:@[ next ]
+    // An animated two-sided curl needs the sheet it lands on, front and back (iOS 9 throws
+    // otherwise); without animation it takes the front alone.
+    [self.pager setViewControllers:@[ next, [self backOf:next] ]
                          direction:forward ? UIPageViewControllerNavigationDirectionForward
                                            : UIPageViewControllerNavigationDirectionReverse
                           animated:YES
