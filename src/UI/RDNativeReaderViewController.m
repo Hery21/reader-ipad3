@@ -28,6 +28,10 @@ static const NSUInteger kChaptersKept = 4;
 @property (nonatomic) CGFloat originalBrightness;
 @property (nonatomic) BOOL opened;
 @property (nonatomic) BOOL turning;
+/// While text is selected: the word the long press started on, so dragging extends from it.
+@property (nonatomic) NSRange selectionStartWord;
+/// The highlight whose menu (Remove) is showing, if any.
+@property (nonatomic, strong) RDHighlight *menuHighlight;
 /// Where the reader is: changed only when the reader turns a page, never by a relayout.
 @property (nonatomic, strong) RDLocation *anchor;
 /// Touched only on `queue`: flows by chapter, and laid-out chapters by chapter.
@@ -135,6 +139,15 @@ static const NSUInteger kChaptersKept = 4;
         [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
     tap.delegate = self;
     [self.pager.view addGestureRecognizer:tap];
+    UILongPressGestureRecognizer *press =
+        [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handlePress:)];
+    press.delegate = self;
+    [self.pager.view addGestureRecognizer:press];
+    [UIMenuController sharedMenuController].menuItems = @[
+        [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(highlightSelection:)],
+        [[UIMenuItem alloc] initWithTitle:@"Define" action:@selector(defineSelection:)],
+        [[UIMenuItem alloc] initWithTitle:@"Remove" action:@selector(removeHighlight:)]
+    ];
 
     self.navigationItem.rightBarButtonItems = @[
         [[UIBarButtonItem alloc] initWithTitle:@"Aa"
@@ -276,7 +289,7 @@ static const NSUInteger kChaptersKept = 4;
     double fraction = [self.bookProgress
         fractionAtLocation:[RDLocation locationWithSpineIndex:chapterIndex offset:offset]];
     UIViewController *controller = [[UIViewController alloc] init];
-    controller.view =
+    RDTextPageView *view =
         [[RDTextPageView alloc] initWithFrame:self.view.bounds
                                       chapter:chapter
                                  chapterIndex:chapterIndex
@@ -284,6 +297,8 @@ static const NSUInteger kChaptersKept = 4;
                                    textOrigin:CGPointMake(self.settings.margin, kTopMargin)
                                        footer:[NSString stringWithFormat:@"%.0f%%", fraction * 100]
                                   footerColor:[UIColor colorWithWhite:0.5 alpha:1]];
+    view.highlights = [self.store highlightsInSpine:chapterIndex];
+    controller.view = view;
     return controller;
 }
 
@@ -398,6 +413,19 @@ static const NSUInteger kChaptersKept = 4;
 // ---- taps, contents, rotation ----
 
 - (void)handleTap:(UITapGestureRecognizer *)tap {
+    // A tap first puts away a selection or a menu.
+    if (self.currentPage.selection.length || self.menuHighlight) {
+        [self clearSelection];
+        return;
+    }
+    RDHighlight *highlight =
+        [self.currentPage highlightAtPoint:[tap locationInView:self.currentPage]];
+    if (highlight) {
+        self.menuHighlight = highlight;
+        [self showMenuForRange:[self.currentPage.chapter.flow indexAtSourceOffset:highlight.start]
+                           end:[self.currentPage.chapter.flow indexAtSourceOffset:highlight.end]];
+        return;
+    }
     CGFloat x = [tap locationInView:self.view].x, width = self.view.bounds.size.width;
     if (x < width / 3)
         [self turnForward:NO];
@@ -407,6 +435,126 @@ static const NSUInteger kChaptersKept = 4;
         [self.navigationController
             setNavigationBarHidden:!self.navigationController.navigationBarHidden
                           animated:YES];
+}
+
+// ---- selecting text ----
+
+/// While text is selected the pages must not turn under the finger.
+- (void)setPageTurningEnabled:(BOOL)enabled {
+    for (UIGestureRecognizer *recognizer in self.pager.gestureRecognizers)
+        if (![recognizer isKindOfClass:[UITapGestureRecognizer class]])
+            recognizer.enabled = enabled;
+}
+
+- (void)handlePress:(UILongPressGestureRecognizer *)press {
+    RDTextPageView *page = self.currentPage;
+    CGPoint point = [press locationInView:page];
+    switch (press.state) {
+    case UIGestureRecognizerStateBegan: {
+        [self clearSelection];
+        NSUInteger index = [page characterIndexAtPoint:point nearest:NO];
+        if (index == NSNotFound)
+            return;
+        self.selectionStartWord = [page.chapter.flow wordRangeAtIndex:index];
+        page.selection = self.selectionStartWord;
+        [self setPageTurningEnabled:NO];
+        break;
+    }
+    case UIGestureRecognizerStateChanged: {
+        if (!page.selection.length)
+            return;
+        NSUInteger index = [page characterIndexAtPoint:point nearest:YES];
+        if (index != NSNotFound)
+            page.selection =
+                NSUnionRange(self.selectionStartWord, [page.chapter.flow wordRangeAtIndex:index]);
+        break;
+    }
+    case UIGestureRecognizerStateEnded:
+        if (page.selection.length)
+            [self showMenuForRange:page.selection.location end:NSMaxRange(page.selection)];
+        break;
+    default:
+        break;
+    }
+}
+
+- (void)showMenuForRange:(NSUInteger)start end:(NSUInteger)end {
+    RDTextPageView *page = self.currentPage;
+    CGRect box = [page rectForCharacterRange:NSMakeRange(start, end - start)];
+    if (CGRectIsNull(box))
+        return;
+    [self becomeFirstResponder];
+    UIMenuController *menu = [UIMenuController sharedMenuController];
+    [menu setTargetRect:box inView:page];
+    [menu setMenuVisible:YES animated:YES];
+}
+
+- (void)clearSelection {
+    self.currentPage.selection = NSMakeRange(0, 0);
+    self.menuHighlight = nil;
+    [[UIMenuController sharedMenuController] setMenuVisible:NO animated:YES];
+    [self setPageTurningEnabled:YES];
+}
+
+- (NSString *)selectedText {
+    RDTextPageView *page = self.currentPage;
+    return [page.chapter.flow.string substringWithRange:page.selection];
+}
+
+- (BOOL)canBecomeFirstResponder {
+    return YES;
+}
+
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+    BOOL selected = self.currentPage.selection.length > 0;
+    if (action == @selector(copy:) || action == @selector(highlightSelection:) ||
+        action == @selector(defineSelection:))
+        return selected;
+    if (action == @selector(removeHighlight:))
+        return self.menuHighlight != nil;
+    return NO;
+}
+
+- (void)copy:(id)sender {
+    [UIPasteboard generalPasteboard].string = self.selectedText;
+    [self clearSelection];
+}
+
+- (void)defineSelection:(id)sender {
+    RDTextPageView *page = self.currentPage;
+    UIReferenceLibraryViewController *dictionary =
+        [[UIReferenceLibraryViewController alloc] initWithTerm:self.selectedText];
+    dictionary.modalPresentationStyle = UIModalPresentationPopover;
+    dictionary.popoverPresentationController.sourceView = page;
+    dictionary.popoverPresentationController.sourceRect =
+        [page rectForCharacterRange:page.selection];
+    [self clearSelection];
+    [self presentViewController:dictionary animated:YES completion:nil];
+}
+
+- (void)highlightSelection:(id)sender {
+    RDTextPageView *page = self.currentPage;
+    RDTextFlow *flow = page.chapter.flow;
+    [self.store addHighlightInSpine:page.chapterIndex
+                              start:[flow sourceOffsetAtIndex:page.selection.location]
+                                end:[flow sourceOffsetAtIndex:NSMaxRange(page.selection) - 1] + 1
+                              quote:self.selectedText
+                         colorIndex:0];
+    [self highlightsChanged];
+}
+
+- (void)removeHighlight:(id)sender {
+    [self.store removeHighlightWithIdentifier:self.menuHighlight.identifier];
+    [self highlightsChanged];
+}
+
+- (void)highlightsChanged {
+    NSError *error = nil;
+    if (![self.store save:&error])
+        NSLog(@"RD could not save highlights: %@", error);
+    RDTextPageView *page = self.currentPage;
+    page.highlights = [self.store highlightsInSpine:page.chapterIndex];
+    [self clearSelection];
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
