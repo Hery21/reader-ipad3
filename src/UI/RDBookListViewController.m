@@ -1,5 +1,5 @@
 #import "RDBookListViewController.h"
-#import "RDReaderViewController.h"
+#import "RDNativeReaderViewController.h"
 
 @interface RDBookListViewController ()
 @property (nonatomic, strong) RDLibrary *library;
@@ -85,9 +85,9 @@
         return;
     }
     [self.navigationController
-        pushViewController:[[RDReaderViewController alloc] initWithLibrary:self.library
-                                                                      book:book
-                                                                     cache:self.cache]
+        pushViewController:[[RDNativeReaderViewController alloc] initWithLibrary:self.library
+                                                                            book:book
+                                                                           cache:self.cache]
                   animated:YES];
 }
 
