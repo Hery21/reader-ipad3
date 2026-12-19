@@ -102,6 +102,9 @@ the native reader follows in `kybook-reader-architecture.md`.
 - The PDF reader follows the reading theme (shared `RDReaderSettings`): backdrop = paper darkened 8%,
   each page a sheet; Aa shows the settings panel with only theme, brightness and page turn
   (`fixedLayout`). Pictures are cached per theme (`themeEpoch` drops pictures drawn in an old one).
+- Trim margins: `RDPDFDocument detectCrop` samples ~24 pages (200 px wide, gray) and `RDMargins` (Core)
+  finds the union box; saved per book in `NSUserDefaults` key `RDPDFCrops`; `document.crop` makes
+  `sizeOfPage:`, drawing and text coordinates all relative to the cropped part.
 - `RDPDFLayout` stacks pages scaled to the width.
 - Only the pages on screen ±1 have image views. One serial queue draws whole pages; `RDPDFDrawPlan`
   picks: missing pages at 1x (on screen first, then the next, then the previous), then on-screen

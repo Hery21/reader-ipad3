@@ -132,6 +132,11 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 /// Bumped when the theme changes, so a picture drawn in the old one is thrown away.
 @property (nonatomic) NSUInteger themeEpoch;
 @property (nonatomic) CGFloat originalBrightness;
+/// The part of each page shown (a copy of the document's crop, so the main thread never has to wait
+/// for the document): fractions of the page, nil for all of it.
+@property (nonatomic, strong) RDBox *cropBox;
+/// Bumped when the crop changes, so text read for the old crop is thrown away.
+@property (nonatomic) NSUInteger cropEpoch;
 /// Page text, read in the background: page -> RDPageText.
 @property (nonatomic, strong) NSCache *texts;
 @property (nonatomic, strong) NSMutableSet *textsRequested;
@@ -226,13 +231,9 @@ static UIColor *ColorFromRGB(unsigned rgb) {
                                       : @"This PDF is missing, damaged or locked with a password."];
         return;
     }
-    NSMutableArray *sizes = [NSMutableArray array];
     NSUInteger count = self.document.pageCount;
-    for (NSUInteger i = 0; i < count; i++) {
-        CGSize size = [self.document sizeOfPage:i];
-        [sizes addObject:@[ @(size.width), @(size.height) ]];
-    }
-    self.pageSizes = sizes;
+    [self loadCrop];
+    [self readPageSizes];
 
     self.scrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
     self.scrollView.autoresizingMask =
@@ -356,6 +357,55 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     self.ribbonView.frame = CGRectMake(width - 72, 0, 40, 60);
     self.pageLabel.frame =
         CGRectMake((width - 120) / 2, self.view.bounds.size.height - 34, 120, 22);
+}
+
+/// The margins to cut off this book's pages (found the first time it is opened, then remembered),
+/// or none if trimming is off or there is nothing worth trimming.
+- (void)loadCrop {
+    RDBox *crop = nil;
+    if (self.settings.trimMargins) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        NSMutableDictionary *saved = [[defaults dictionaryForKey:@"RDPDFCrops"] mutableCopy]
+                                         ?: [NSMutableDictionary dictionary];
+        NSArray *entry = saved[self.book.identifier];
+        if ([entry isKindOfClass:[NSArray class]]) {
+            if (entry.count == 4)
+                crop = [RDBox boxWithX0:[entry[0] doubleValue]
+                                     y0:[entry[1] doubleValue]
+                                     x1:[entry[2] doubleValue]
+                                     y1:[entry[3] doubleValue]];
+        } else {
+            crop = [self.document detectCrop];
+            saved[self.book.identifier] =
+                crop ? @[ @(crop.x0), @(crop.y0), @(crop.x1), @(crop.y1) ] : @[];
+            [defaults setObject:saved forKey:@"RDPDFCrops"];
+        }
+    }
+    self.cropBox = crop;
+    self.document.crop = crop;
+}
+
+- (void)readPageSizes {
+    NSMutableArray *sizes = [NSMutableArray array];
+    for (NSUInteger i = 0; i < self.document.pageCount; i++) {
+        CGSize size = [self.document sizeOfPage:i];
+        [sizes addObject:@[ @(size.width), @(size.height) ]];
+    }
+    self.pageSizes = sizes;
+}
+
+/// Trimming was switched on or off: every page changes size, so pictures, text and layout are made
+/// again around the same place.
+- (void)cropChanged {
+    [self clearSelection];
+    self.themeEpoch++; // pictures being drawn for the old crop are dropped
+    self.cropEpoch++;
+    [self.texts removeAllObjects];
+    [self.textsRequested removeAllObjects];
+    [self loadCrop];
+    [self readPageSizes];
+    [self removeDetails];
+    [self buildForTurn:self.settings.pageTurn];
 }
 
 - (void)showProblem:(NSString *)problem {
@@ -632,6 +682,17 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 static const NSInteger kPinTag = 452;
 
 /// Puts a button on the page for each of its pins, where it was placed.
+/// A pin's place on the page as now shown: it is kept as fractions of the whole page, so with the
+/// margins trimmed it moves to where it is within what is left (and stays on the page's edge if it
+/// was in a cut-off margin).
+- (CGPoint)displayedPlaceOfPin:(RDPin *)pin {
+    RDBox *c = self.cropBox;
+    if (!c)
+        return CGPointMake(pin.x, pin.y);
+    double x = (pin.x - c.x0) / (c.x1 - c.x0), y = (pin.y - c.y0) / (c.y1 - c.y0);
+    return CGPointMake(MAX(0, MIN(1, x)), MAX(0, MIN(1, y)));
+}
+
 - (void)updatePinsOnPageView:(UIImageView *)view page:(NSUInteger)page {
     for (UIView *subview in view.subviews)
         if (subview.tag == kPinTag)
@@ -640,8 +701,9 @@ static const NSInteger kPinTag = 452;
         UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
         button.tag = kPinTag;
         button.accessibilityIdentifier = pin.identifier;
-        button.frame = CGRectMake(pin.x * view.bounds.size.width - 14,
-                                  pin.y * view.bounds.size.height - 14, 28, 28);
+        CGPoint place = [self displayedPlaceOfPin:pin];
+        button.frame = CGRectMake(place.x * view.bounds.size.width - 14,
+                                  place.y * view.bounds.size.height - 14, 28, 28);
         button.autoresizingMask =
             UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
             UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
@@ -747,7 +809,11 @@ static const NSInteger kPinTag = 452;
                                                                  whitespaceAndNewlineCharacterSet]]
                              .length)
                         return;
-                    [weakSelf.store addPinOnPage:page x:x y:y text:text];
+                    RDBox *c = weakSelf.cropBox; // back to fractions of the whole page
+                    [weakSelf.store addPinOnPage:page
+                                               x:c ? c.x0 + x * (c.x1 - c.x0) : x
+                                               y:c ? c.y0 + y * (c.y1 - c.y0) : y
+                                            text:text];
                     [weakSelf saveMarks];
                     [weakSelf refreshPage:page];
                 }];
@@ -800,7 +866,11 @@ static const NSInteger kPinTag = 452;
         double height = [self.pageSizes[location.spineIndex][1] doubleValue];
         return line && height > 0 ? MAX(0, line.y0 / height - 0.1) : 0;
     }
-    return MAX(0, location.offset / 1000.0 - 0.1); // a pin: its y in thousandths
+    double y = location.offset / 1000.0; // a pin: its y on the whole page, in thousandths
+    RDBox *c = self.cropBox;
+    if (c)
+        y = (y - c.y0) / (c.y1 - c.y0);
+    return MAX(0, y - 0.1);
 }
 
 - (void)showNotes {
@@ -1033,10 +1103,13 @@ static const NSInteger kPinTag = 452;
         return;
     [self.textsRequested addObject:@(page)];
     RDPDFDocument *document = self.document;
+    NSUInteger epoch = self.cropEpoch;
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.renderQueue, ^{
         RDPageText *text = [document textOfPage:page];
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (epoch != weakSelf.cropEpoch)
+                return; // read for a crop that is gone; the new one asks again
             [weakSelf.textsRequested removeObject:@(page)];
             if (!text)
                 return;
@@ -1469,7 +1542,9 @@ static const NSInteger kPinTag = 452;
                                               forKey:kSettingsKey];
     if (settings.themeIndex != old.themeIndex)
         [self themeChanged];
-    if (settings.pageTurn != old.pageTurn)
+    if (settings.trimMargins != old.trimMargins)
+        [self cropChanged];
+    else if (settings.pageTurn != old.pageTurn)
         [self buildForTurn:settings.pageTurn];
 }
 

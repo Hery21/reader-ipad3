@@ -292,7 +292,12 @@ rebuild them with the build script.
   pins a note. Also built: **Contents** (the PDF's own outline, read in the background the first time the
   button is tapped: about a second for a 466-page book) and the **Highlighter** (colour sheet, then one
   finger drags across text to highlight it and two fingers scroll or zoom; the button shows a tick).
-  Not yet: drag handles, the new bar, the scrubber, Reflow, trim margins.
+  **Trim margins**: the first time a PDF is opened, about two dozen sample pages are drawn small and
+  the box holding their content is found (`RDMargins`, Core; picture pages are left out); that crop,
+  grown by a small pad, is remembered per book and applied to every page (`RDPDFDocument.crop`: page
+  sizes, pictures and text boxes are all of the cropped part). A switch in the Aa panel turns it off
+  (`trimMargins` in the settings, on by default). Pins are kept as fractions of the whole page and
+  converted for display. Not yet: drag handles, the new bar, the scrubber, Reflow.
 
 ### 8.7 Build order for the PDF side
 - **P0 Spike**: text out of the two sample PDFs on the iPad (timing, accuracy, size).

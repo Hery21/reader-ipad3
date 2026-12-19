@@ -14,6 +14,20 @@
 @implementation RDPDFDocument
 
 @synthesize pageCount = _pageCount;
+@synthesize crop = _crop;
+
+- (RDBox *)crop {
+    [_lock lock];
+    RDBox *crop = _crop;
+    [_lock unlock];
+    return crop;
+}
+
+- (void)setCrop:(RDBox *)crop {
+    [_lock lock];
+    _crop = crop;
+    [_lock unlock];
+}
 
 + (RDPDFDocument *)openAtPath:(NSString *)path {
     RDPDFDocument *document = [[RDPDFDocument alloc] init];
@@ -70,8 +84,83 @@
     [_lock unlock];
 }
 
-- (CGSize)sizeOfPage:(NSUInteger)page {
+- (CGSize)fullSizeOfPage:(NSUInteger)page {
     return page < _pageCount ? _sizes[page] : CGSizeZero;
+}
+
+- (CGSize)sizeOfPage:(NSUInteger)page {
+    CGSize size = [self fullSizeOfPage:page];
+    RDBox *crop = self.crop;
+    return crop ? CGSizeMake(size.width * (crop.x1 - crop.x0), size.height * (crop.y1 - crop.y0))
+                : size;
+}
+
+/// The crop's top left corner and size in page points (the whole page when there is no crop).
+- (fz_rect)cropRectOfPageBox:(fz_rect)box {
+    if (!_crop)
+        return box;
+    double width = box.x1 - box.x0, height = box.y1 - box.y0;
+    return fz_make_rect(box.x0 + _crop.x0 * width, box.y0 + _crop.y0 * height,
+                        box.x0 + _crop.x1 * width, box.y0 + _crop.y1 * height);
+}
+
+- (RDBox *)detectCrop {
+    NSMutableArray *boxes = [NSMutableArray array];
+    [_lock lock];
+    CFTimeInterval started = CACurrentMediaTime();
+    NSUInteger skip = _pageCount > 8 ? 2 : 0; // covers and the like say little about the text
+    NSUInteger available = _pageCount - 2 * skip, samples = MIN(available, (NSUInteger)24);
+    for (NSUInteger i = 0; i < samples; i++) {
+        NSUInteger index = skip + (samples > 1 ? i * (available - 1) / (samples - 1) : 0);
+        fz_page *page = NULL;
+        fz_pixmap *pixmap = NULL;
+        fz_device *device = NULL;
+        fz_var(page);
+        fz_var(pixmap);
+        fz_var(device);
+        fz_try(_ctx) {
+            page = fz_load_page(_ctx, _doc, (int)index);
+            fz_rect box = fz_bound_page(_ctx, page);
+            int width = 200;
+            int height = (int)ceil(width * (box.y1 - box.y0) / (box.x1 - box.x0));
+            float zoom = width / (box.x1 - box.x0);
+            pixmap = fz_new_pixmap_with_bbox(_ctx, fz_device_gray(_ctx),
+                                             fz_make_irect(0, 0, width, height), NULL, 0);
+            fz_clear_pixmap_with_value(_ctx, pixmap, 0xff);
+            device = fz_new_draw_device(_ctx, fz_identity, pixmap);
+            fz_run_page(_ctx, page, device,
+                        fz_concat(fz_translate(-box.x0, -box.y0), fz_scale(zoom, zoom)), NULL);
+            fz_close_device(_ctx, device);
+            NSMutableData *gray = [NSMutableData dataWithLength:(NSUInteger)width * height];
+            for (int row = 0; row < height; row++)
+                memcpy((unsigned char *)gray.mutableBytes + (size_t)row * width,
+                       pixmap->samples + (size_t)row * pixmap->stride, (size_t)width);
+            RDBox *found = [RDMargins contentBoxOfPixels:gray
+                                                   width:(NSUInteger)width
+                                                  height:(NSUInteger)height
+                                               threshold:235
+                                                  minInk:2];
+            if (found)
+                [boxes addObject:found];
+        }
+        fz_always(_ctx) {
+            fz_drop_device(_ctx, device);
+            fz_drop_page(_ctx, page);
+            fz_drop_pixmap(_ctx, pixmap);
+        }
+        fz_catch(_ctx) {
+            NSLog(@"RD pdf: could not sample page %lu: %s", (unsigned long)index + 1,
+                  fz_caught_message(_ctx));
+        }
+    }
+    [_lock unlock];
+    RDBox *crop = [RDMargins cropFromSampleBoxes:boxes pad:0.012 minimumSamples:MIN(4, samples)];
+    NSLog(@"RD pdf: margins from %lu pages in %.0f ms: %@", (unsigned long)samples,
+          (CACurrentMediaTime() - started) * 1000,
+          crop ? [NSString stringWithFormat:@"x %.3f-%.3f, y %.3f-%.3f", crop.x0, crop.x1, crop.y0,
+                                            crop.y1]
+               : @"nothing to trim");
+    return crop;
 }
 
 /// Rounds the four corners of an RGBA picture `radius` pixels, with a one pixel soft edge. The
@@ -120,7 +209,7 @@ static void RoundCorners(unsigned char *samples, int stride, int width, int heig
     fz_var(device);
     fz_try(_ctx) {
         page = fz_load_page(_ctx, _doc, (int)index);
-        fz_rect box = fz_bound_page(_ctx, page);
+        fz_rect box = [self cropRectOfPageBox:fz_bound_page(_ctx, page)];
         float zoomX = size.width * scale / (box.x1 - box.x0);
         float zoomY = size.height * scale / (box.y1 - box.y0);
         fz_matrix matrix = fz_concat(fz_translate(-box.x0, -box.y0), fz_scale(zoomX, zoomY));
@@ -249,7 +338,7 @@ static void AppendCharacter(NSMutableString *string, NSMutableData *boxes, int c
     fz_var(text);
     fz_try(_ctx) {
         page = fz_load_page(_ctx, _doc, (int)index);
-        fz_rect bounds = fz_bound_page(_ctx, page);
+        fz_rect bounds = [self cropRectOfPageBox:fz_bound_page(_ctx, page)];
         fz_stext_options options = {0};
         text = fz_new_stext_page_from_page(_ctx, page, &options);
         NSMutableString *string = [NSMutableString string];
