@@ -131,14 +131,14 @@ Both themes share layout, spacing and type; only these differ.
 
 | Token | Sunrise (light) | Midnight (dark) |
 |---|---|---|
-| Background | #FFFFFF | #14173A |
-| Card / search fill | #F7F5F2 | #1E2250 |
-| Text | #242833 | #F4EDE0 |
-| Secondary text | #666A73 | #A7A8C9 |
-| Border / divider / bar track | #E8E5E0 | #2E3370 |
+| Background | #FAF4E8 (warm paper, not white) | #14173A |
+| Card / search fill | #F1E9D8 | #1E2250 |
+| Text | #2E2A24 | #F4EDE0 |
+| Secondary text | #6B665C | #A7A8C9 |
+| Border / divider / bar track | #E2D8C3 | #2E3370 |
 | Accent (ring, bars, pill fill) | #FF9B2F | #FFB830 |
 | Active toggle fill | #FF9B2F | #5A4A1E (icon in accent) |
-| Text on accent | #242833 | #14173A |
+| Text on accent | #2E2A24 | #14173A |
 
 - The accent is a **fill and a stroke, never body text** on white (orange on white is too faint to
   read). Percentages and links use the text colours.

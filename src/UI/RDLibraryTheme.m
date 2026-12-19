@@ -14,15 +14,15 @@ static NSString *const kThemeKey = @"RDLibraryDark";
 - (instancetype)initDark:(BOOL)dark {
     if ((self = [super init])) {
         _dark = dark;
-        _background = [RDLibraryTheme colorFromHex:dark ? 0x14173A : 0xFFFFFF];
-        _card = [RDLibraryTheme colorFromHex:dark ? 0x1E2250 : 0xF7F5F2];
-        _text = [RDLibraryTheme colorFromHex:dark ? 0xF4EDE0 : 0x242833];
-        _secondary = [RDLibraryTheme colorFromHex:dark ? 0xA7A8C9 : 0x666A73];
-        _border = [RDLibraryTheme colorFromHex:dark ? 0x2E3370 : 0xE8E5E0];
+        _background = [RDLibraryTheme colorFromHex:dark ? 0x14173A : 0xFAF4E8];
+        _card = [RDLibraryTheme colorFromHex:dark ? 0x1E2250 : 0xF1E9D8];
+        _text = [RDLibraryTheme colorFromHex:dark ? 0xF4EDE0 : 0x2E2A24];
+        _secondary = [RDLibraryTheme colorFromHex:dark ? 0xA7A8C9 : 0x6B665C];
+        _border = [RDLibraryTheme colorFromHex:dark ? 0x2E3370 : 0xE2D8C3];
         _accent = [RDLibraryTheme colorFromHex:dark ? 0xFFB830 : 0xFF9B2F];
         _activeFill = [RDLibraryTheme colorFromHex:dark ? 0x5A4A1E : 0xFF9B2F];
-        _activeIcon = dark ? _accent : [RDLibraryTheme colorFromHex:0x242833];
-        _onAccent = [RDLibraryTheme colorFromHex:dark ? 0x14173A : 0x242833];
+        _activeIcon = dark ? _accent : [RDLibraryTheme colorFromHex:0x2E2A24];
+        _onAccent = [RDLibraryTheme colorFromHex:dark ? 0x14173A : 0x2E2A24];
     }
     return self;
 }
