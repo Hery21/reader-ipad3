@@ -60,6 +60,13 @@
     return union_;
 }
 
+- (NSArray<NSValue *> *)lineRectsForRange:(NSRange)range {
+    NSMutableArray *lines = [NSMutableArray array];
+    for (RDBox *box in [self.pageText boxesForRange:range])
+        [lines addObject:[NSValue valueWithCGRect:[self viewRectForBox:box]]];
+    return lines;
+}
+
 - (RDHighlight *)highlightAtPoint:(CGPoint)point {
     RDHighlight *found = nil;
     for (RDHighlight *highlight in self.highlights)

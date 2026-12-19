@@ -109,6 +109,15 @@ static UIColor *HighlightColor(NSUInteger index) {
                                              }];
 }
 
+- (NSArray<NSValue *> *)lineRectsForCharacterRange:(NSRange)range {
+    NSMutableArray *lines = [NSMutableArray array];
+    [self enumerateRectsForCharacterRange:range
+                               usingBlock:^(CGRect rect) {
+                                   [lines addObject:[NSValue valueWithCGRect:rect]];
+                               }];
+    return lines;
+}
+
 - (CGRect)rectForCharacterRange:(NSRange)range {
     __block CGRect box = CGRectNull;
     [self enumerateRectsForCharacterRange:range

@@ -310,7 +310,13 @@ accent for Done; 560 x 620). Contents: rows of 52 pt in Georgia, sub-entries in 
 chapter being read bold on an accent tint, a disclosure arrow on rows that go somewhere. Notes: round
 colour dots, quotes in Georgia italic, the note and place in small grey under it, a solid red ribbon
 for bookmarks, swipe to delete as before. The sheets still close themselves on Done or after a pick.
-Not yet from the plan: drag handles. (The PDF Pages screen still has the system bar.)
+### 7f. Built: drag handles, and the Pages screen in the theme (Dec 20)
+After a long-press selection, a dot-and-stem handle sits at each end (`RDSelectionHandles`, the
+theme's accent); dragging one takes its end to the word under the finger while the other end stays
+(they may cross); the menu closes while dragging and comes back when it lifts. Both readers; a
+selection still cannot cross a page. The PDF Pages screen's bar, thumbnails' numbers and current-page
+ring follow the reading theme.
+That completes the reader design in this plan (sections 4.1-4.7).
 
 ### 8.6c Built so far (Dec 20)
 - **Look (P1)**: MuPDF drawing, six themes on pages, sheet pages, Aa panel for PDFs.

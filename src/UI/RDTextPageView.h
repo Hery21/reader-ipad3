@@ -37,6 +37,8 @@
 - (RDHighlight *)highlightAtPoint:(CGPoint)point;
 /// The box around the part of `range` on this page, in this view, for placing a menu.
 - (CGRect)rectForCharacterRange:(NSRange)range;
+/// One rectangle per line the range covers on this page, top to bottom.
+- (NSArray<NSValue *> *)lineRectsForCharacterRange:(NSRange)range;
 /// The notes behind the margin icon under `point` (several notes in one paragraph share an icon),
 /// or nil.
 - (NSArray<RDHighlight *> *)notesAtPoint:(CGPoint)point;

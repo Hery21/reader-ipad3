@@ -14,6 +14,7 @@
 #import "RDReaderBar.h"
 #import "RDReaderSettings.h"
 #import "RDScrollStrip.h"
+#import "RDSelectionHandles.h"
 #import "RDSelectionMenu.h"
 #import "RDSettingsPanel.h"
 #import "RDSheet.h"
@@ -69,6 +70,8 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic, strong) RDReaderBar *bar;
 /// The floating menu over a selection or highlight, and the colour a plain Highlight uses.
 @property (nonatomic, weak) RDSelectionMenu *menu;
+/// The drag handles at the ends of a selection.
+@property (nonatomic, strong) RDSelectionHandles *handles;
 @property (nonatomic, weak) RDSettingsPanel *panel; // the Aa card, while open
 @property (nonatomic) NSUInteger lastColor;
 @property (nonatomic, strong) UIButton *highlighterButton;
@@ -183,6 +186,7 @@ static const CGFloat kTurnZone = 0.2;
     self.lastColor = colour >= 0 && colour < 5 ? (NSUInteger)colour : 0;
 
     [self buildBar];
+    [self setUpHandles];
 
     RDLocation *saved = self.store.position;
     self.anchor = saved && saved.spineIndex < self.package.spine.count
@@ -778,6 +782,54 @@ static const CGFloat kTurnZone = 0.2;
         [self scrollerMoved];
 }
 
+// ---- the selection's drag handles ----
+
+- (void)setUpHandles {
+    self.handles = [[RDSelectionHandles alloc] initWithContainer:self.view];
+    __weak typeof(self) weakSelf = self;
+    self.handles.onBegan = ^(BOOL start) {
+        [weakSelf.menu dismiss];
+    };
+    self.handles.onMoved = ^(BOOL start, CGPoint point) {
+        [weakSelf moveHandle:start to:point];
+    };
+    self.handles.onEnded = ^{
+        NSRange selection = weakSelf.currentPage.selection;
+        if (selection.length)
+            [weakSelf showMenuForRange:selection.location end:NSMaxRange(selection)];
+    };
+}
+
+/// Puts the handles on the ends of the selection (not on a highlight that was tapped).
+- (void)showHandles {
+    RDTextPageView *page = self.currentPage;
+    NSArray<NSValue *> *lines = page.selection.length && !self.menuHighlight
+                                    ? [page lineRectsForCharacterRange:page.selection]
+                                    : nil;
+    if (!lines.count) {
+        [self.handles hide];
+        return;
+    }
+    self.handles.colour = [RDLibraryTheme colorFromHex:self.settings.theme.accentRGB];
+    [self.handles showFirstLine:[page convertRect:lines.firstObject.CGRectValue toView:self.view]
+                       lastLine:[page convertRect:lines.lastObject.CGRectValue toView:self.view]];
+}
+
+/// A handle is dragged: its end of the selection goes to the word under the finger, the other end
+/// stays where it was.
+- (void)moveHandle:(BOOL)start to:(CGPoint)point {
+    RDTextPageView *page = self.currentPage;
+    NSRange selection = page.selection;
+    NSUInteger index = [page characterIndexAtPoint:[page convertPoint:point fromView:self.view]
+                                           nearest:YES];
+    if (!selection.length || index == NSNotFound)
+        return;
+    RDTextFlow *flow = page.chapter.flow;
+    NSRange other = [flow wordRangeAtIndex:start ? NSMaxRange(selection) - 1 : selection.location];
+    page.selection = NSUnionRange([flow wordRangeAtIndex:index], other);
+    [self showHandles];
+}
+
 // ---- the top bar ----
 
 - (void)buildBar {
@@ -938,8 +990,10 @@ static const CGFloat kTurnZone = 0.2;
         break;
     }
     case UIGestureRecognizerStateEnded:
-        if (page.selection.length)
+        if (page.selection.length) {
             [self showMenuForRange:page.selection.location end:NSMaxRange(page.selection)];
+            [self showHandles];
+        }
         break;
     default:
         break;
@@ -960,6 +1014,7 @@ static const CGFloat kTurnZone = 0.2;
 
     self.menuHighlight = nil;
     [self.menu dismiss];
+    [self.handles hide];
     [self setPageTurningEnabled:!self.highlighting];
 }
 

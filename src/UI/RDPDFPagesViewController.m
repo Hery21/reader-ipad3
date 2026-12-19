@@ -52,6 +52,16 @@ static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self.navigationController setNavigationBarHidden:NO animated:animated];
+    // The bar in the reading theme: paper, a serif title, the theme's accent for the back button.
+    UINavigationBar *bar = self.navigationController.navigationBar;
+    bar.translucent = NO;
+    bar.barTintColor = [RDLibraryTheme colorFromHex:self.theme.paperRGB];
+    bar.tintColor = [RDLibraryTheme colorFromHex:self.theme.accentRGB];
+    bar.titleTextAttributes = @{
+        NSFontAttributeName : [UIFont fontWithName:@"Georgia-Bold" size:20],
+        NSForegroundColorAttributeName : [RDLibraryTheme colorFromHex:self.theme.inkRGB]
+    };
+    bar.shadowImage = [[UIImage alloc] init];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -131,7 +141,7 @@ static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
         [self requestThumbnail:page];
     }
     if (page == self.currentPage) {
-        thumb.layer.borderColor = [UIColor colorWithRed:0.2 green:0.45 blue:0.9 alpha:1].CGColor;
+        thumb.layer.borderColor = [RDLibraryTheme colorFromHex:self.theme.accentRGB].CGColor;
         thumb.layer.borderWidth = 3;
     }
     [cell.contentView addSubview:thumb];
@@ -140,6 +150,8 @@ static const CGFloat kThumbWidth = 120, kThumbHeight = 160;
     number.text = [NSString stringWithFormat:@"%lu", (unsigned long)page + 1];
     number.font = [UIFont systemFontOfSize:12];
     number.textAlignment = NSTextAlignmentCenter;
+    number.textColor =
+        [[RDLibraryTheme colorFromHex:self.theme.inkRGB] colorWithAlphaComponent:0.7];
     if ([self.bookmarked containsIndex:page]) {
         number.text = [number.text stringByAppendingString:@"  ■"];
         number.textColor = [UIColor colorWithRed:0.85 green:0.25 blue:0.25 alpha:1];

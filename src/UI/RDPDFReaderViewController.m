@@ -15,6 +15,7 @@
 #import "RDPageScrubber.h"
 #import "RDReaderBar.h"
 #import "RDReaderSettings.h"
+#import "RDSelectionHandles.h"
 #import "RDSelectionMenu.h"
 #import "RDSettingsPanel.h"
 #import "RDSheet.h"
@@ -167,6 +168,8 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 @property (nonatomic, strong) RDReaderBar *bar;
 /// The floating menu over a selection or highlight, and the colour a plain Highlight uses.
 @property (nonatomic, weak) RDSelectionMenu *menu;
+/// The drag handles at the ends of a selection.
+@property (nonatomic, strong) RDSelectionHandles *handles;
 @property (nonatomic, weak) RDSettingsPanel *panel; // the Aa card, while open
 @property (nonatomic) NSUInteger lastColor;
 @property (nonatomic, strong) UIButton *highlighterButton;
@@ -304,6 +307,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     self.highlighterPan.maximumNumberOfTouches = 1; // two fingers scroll
     [self.scrollView addGestureRecognizer:self.highlighterPan];
     [self buildBar];
+    [self setUpHandles];
 
     NSInteger colour =
         [[NSUserDefaults standardUserDefaults] integerForKey:@"RDLastHighlightColor"];
@@ -692,9 +696,10 @@ static const NSInteger kPinTag = 452;
     case UIGestureRecognizerStateEnded:
         if (self.selectionPage != NSNotFound) {
             NSRange range = [self trimmedSelection];
-            if (range.length)
+            if (range.length) {
                 [self showMenuOnPage:self.selectionPage range:range];
-            else
+                [self showHandles];
+            } else
                 [self clearSelection];
         }
         break;
@@ -1166,9 +1171,62 @@ static const NSInteger kPinTag = 452;
     self.menuHighlight = nil;
     self.selectionTint = nil;
     [self.menu dismiss];
+    [self.handles hide];
     if (page != NSNotFound)
         [self refreshMarkupOfPage:page];
     [self setBrowsingEnabled:YES];
+}
+
+// ---- the selection's drag handles ----
+
+- (void)setUpHandles {
+    self.handles = [[RDSelectionHandles alloc] initWithContainer:self.view];
+    __weak typeof(self) weakSelf = self;
+    self.handles.onBegan = ^(BOOL start) {
+        [weakSelf.menu dismiss];
+    };
+    self.handles.onMoved = ^(BOOL start, CGPoint point) {
+        [weakSelf moveHandle:start to:point];
+    };
+    self.handles.onEnded = ^{
+        NSRange range = [weakSelf trimmedSelection];
+        if (weakSelf.selectionPage != NSNotFound && range.length)
+            [weakSelf showMenuOnPage:weakSelf.selectionPage range:range];
+    };
+}
+
+/// Puts the handles on the ends of the selection (not on a highlight that was tapped).
+- (void)showHandles {
+    RDPDFMarkupView *markup =
+        self.selectionPage != NSNotFound ? [self markupOfPage:self.selectionPage] : nil;
+    NSRange range = self.selectionPage != NSNotFound ? [self trimmedSelection] : NSMakeRange(0, 0);
+    NSArray<NSValue *> *lines =
+        markup && range.length && !self.menuHighlight ? [markup lineRectsForRange:range] : nil;
+    if (!lines.count) {
+        [self.handles hide];
+        return;
+    }
+    self.handles.colour = ColorFromRGB(self.settings.theme.accentRGB);
+    [self.handles showFirstLine:[markup convertRect:lines.firstObject.CGRectValue toView:self.view]
+                       lastLine:[markup convertRect:lines.lastObject.CGRectValue toView:self.view]];
+}
+
+/// A handle is dragged: its end of the selection goes to the word under the finger, the other end
+/// stays where it was.
+- (void)moveHandle:(BOOL)start to:(CGPoint)point {
+    RDPDFMarkupView *markup = [self markupOfPage:self.selectionPage];
+    RDPageText *text = [self.texts objectForKey:@(self.selectionPage)];
+    NSRange selection = [self trimmedSelection];
+    if (!markup || !text || !selection.length)
+        return;
+    CGPoint onPage = [markup pagePointFromViewPoint:[markup convertPoint:point fromView:self.view]];
+    NSUInteger index = [text nearestIndexAtX:onPage.x y:onPage.y];
+    if (index == NSNotFound)
+        return;
+    NSRange other = [text wordRangeAtIndex:start ? NSMaxRange(selection) - 1 : selection.location];
+    self.selection = NSUnionRange([text wordRangeAtIndex:index], other);
+    markup.selection = self.selection;
+    [self showHandles];
 }
 
 // ---- the top bar ----

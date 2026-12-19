@@ -17,6 +17,8 @@
 - (CGPoint)pagePointFromViewPoint:(CGPoint)point;
 /// The rectangle covering `range`, in this view's coordinates (CGRectNull if it shows nothing).
 - (CGRect)rectForRange:(NSRange)range;
+/// One rectangle per line the range covers, top to bottom, in this view's coordinates.
+- (NSArray<NSValue *> *)lineRectsForRange:(NSRange)range;
 /// The highlight whose text is under the point, the last drawn one if they overlap.
 - (RDHighlight *)highlightAtPoint:(CGPoint)point;
 /// Where a highlight's note icon is, in this view's coordinates (CGRectNull if it has none).
