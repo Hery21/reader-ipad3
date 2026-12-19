@@ -1,40 +1,12 @@
 #import "RDPDFReaderViewController.h"
 #import "RDAnnotationStore.h"
+#import "RDPDFDrawPlan.h"
 #import "RDPDFLayout.h"
+#import "RDPDFPagesViewController.h"
+#import "RDPDFRender.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kPageSpacing = 12;
-/// A page that takes longer than this to draw at retina sharpness switches the book to 1x.
-static const CFTimeInterval kSlowPage = 0.4;
-
-/// The size a page shows at, in points, after its rotation.
-static CGSize PageSize(CGPDFPageRef page) {
-    CGRect box = CGPDFPageGetBoxRect(page, kCGPDFCropBox);
-    int rotation = CGPDFPageGetRotationAngle(page) % 180;
-    return rotation ? CGSizeMake(box.size.height, box.size.width) : box.size;
-}
-
-/// Draws `page` whole into a picture `size` points across, at `scale`, on a white background.
-static UIImage *RenderPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
-    CGSize pageSize = PageSize(page);
-    UIGraphicsBeginImageContextWithOptions(size, YES, scale);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(context, [UIColor whiteColor].CGColor);
-    CGContextFillRect(context, CGRectMake(0, 0, size.width, size.height));
-    CGContextTranslateCTM(context, 0, size.height);
-    CGContextScaleCTM(context, 1, -1);
-    CGContextScaleCTM(context, size.width / pageSize.width, size.height / pageSize.height);
-    // At its own size the drawing transform only handles the page's rotation and offset; the
-    // scale above makes it fill the picture (the transform alone never scales up).
-    CGContextConcatCTM(context, CGPDFPageGetDrawingTransform(
-                                    page, kCGPDFCropBox,
-                                    CGRectMake(0, 0, pageSize.width, pageSize.height), 0, true));
-    CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
-    CGContextDrawPDFPage(context, page);
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return image;
-}
 
 @interface RDPDFReaderViewController ()
 @property (nonatomic, strong) RDLibrary *library;
@@ -49,8 +21,10 @@ static UIImage *RenderPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
 @property (nonatomic, strong) NSCache *pictures;              // page -> UIImage for this width
 @property (nonatomic, strong) dispatch_queue_t renderQueue;
 @property (nonatomic) BOOL rendering;
-@property (nonatomic) CGFloat renderScale;
-@property (nonatomic, copy) NSArray *wanted; // pages to draw, most wanted first
+@property (nonatomic, strong)
+    NSMutableDictionary *fastSeconds;          // page -> how long its 1x drawing took
+@property (nonatomic) NSUInteger visibleCount; // the first of `wanted` that are on screen
+@property (nonatomic, copy) NSArray *wanted;   // pages to draw, most wanted first
 @property (nonatomic, strong) UILabel *pageLabel;
 @property (nonatomic) NSUInteger currentPage;
 @property (nonatomic)
@@ -68,7 +42,7 @@ static UIImage *RenderPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
         _pictures = [[NSCache alloc] init];
         _pictures.totalCostLimit = 80 * 1024 * 1024;
         _renderQueue = dispatch_queue_create("dev.local.reader.pdf", DISPATCH_QUEUE_SERIAL);
-        _renderScale = [UIScreen mainScreen].scale;
+        _fastSeconds = [NSMutableDictionary dictionary];
         self.title = book.title;
         self.automaticallyAdjustsScrollViewInsets = NO;
     }
@@ -101,7 +75,7 @@ static UIImage *RenderPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
     NSMutableArray *sizes = [NSMutableArray array];
     size_t count = CGPDFDocumentGetNumberOfPages(self.document);
     for (size_t i = 1; i <= count; i++) {
-        CGSize size = PageSize(CGPDFDocumentGetPage(self.document, i));
+        CGSize size = RDPDFPageSize(CGPDFDocumentGetPage(self.document, i));
         [sizes addObject:@[ @(size.width), @(size.height) ]];
     }
     self.pageSizes = sizes;
@@ -129,11 +103,20 @@ static UIImage *RenderPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
     self.pageLabel.clipsToBounds = YES;
     [self.view addSubview:self.pageLabel];
 
-    self.navigationItem.rightBarButtonItem =
+    self.navigationItem.rightBarButtonItems = @[
         [[UIBarButtonItem alloc] initWithTitle:@"Go to Page"
                                          style:UIBarButtonItemStylePlain
                                         target:self
-                                        action:@selector(askForPage)];
+                                        action:@selector(askForPage)],
+        [[UIBarButtonItem alloc] initWithTitle:@"Pages"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(showPages)],
+        [[UIBarButtonItem alloc] initWithTitle:@"Bookmark"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(toggleBookmark)]
+    ];
 
     RDLocation *saved = self.store.position;
     if (saved && saved.spineIndex < count) {
@@ -244,6 +227,7 @@ static UIImage *RenderPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
                                                           [self.layout heightOfPage:page])];
         view.backgroundColor = [UIColor whiteColor]; // a page still being drawn shows blank paper
         view.image = [self.pictures objectForKey:@(page)];
+        [self updateRibbonOnPageView:view page:page];
         [self.contentView addSubview:view];
         self.pageViews[@(page)] = view;
     }
@@ -256,33 +240,41 @@ static UIImage *RenderPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
     if (visible.location > 0)
         [wanted addObject:@(visible.location - 1)];
     self.wanted = wanted;
+    self.visibleCount = visible.length;
     [self drawNextPage];
 }
 
 // ---- drawing pages ----
 
-/// Draws the most wanted page that has no picture yet, one at a time. Pages scrolled past drop out
-/// of `wanted` and are never drawn.
+/// Draws one page at a time, as RDPDFDrawPlan decides: missing pages fast, then the cheap ones on
+/// screen sharp. Pages scrolled past drop out of `wanted` and are never drawn.
 - (void)drawNextPage {
     if (self.rendering)
         return;
-    NSNumber *next = nil;
-    for (NSNumber *page in self.wanted)
-        if (![self.pictures objectForKey:page]) {
-            next = page;
-            break;
-        }
-    if (!next)
+    NSMutableDictionary *drawnScales = [NSMutableDictionary dictionary];
+    for (NSNumber *page in self.wanted) {
+        UIImage *picture = [self.pictures objectForKey:page];
+        if (picture)
+            drawnScales[page] = @(picture.scale);
+    }
+    NSUInteger index = 0;
+    double planned = 1;
+    if (![RDPDFDrawPlan nextPageFromWanted:self.wanted
+                              visibleCount:self.visibleCount
+                               drawnScales:drawnScales
+                               fastSeconds:self.fastSeconds
+                                sharpScale:[UIScreen mainScreen].scale
+                                      page:&index
+                                     scale:&planned])
         return;
     self.rendering = YES;
-    NSUInteger index = next.unsignedIntegerValue;
+    CGFloat scale = planned;
     CGSize size = CGSizeMake(self.contentView.bounds.size.width, [self.layout heightOfPage:index]);
-    CGFloat scale = self.renderScale;
     CGPDFDocumentRef document = CGPDFDocumentRetain(self.document); // kept alive while drawing
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.renderQueue, ^{
         CFTimeInterval start = CACurrentMediaTime();
-        UIImage *picture = RenderPage(CGPDFDocumentGetPage(document, index + 1), size, scale);
+        UIImage *picture = RDRenderPDFPage(CGPDFDocumentGetPage(document, index + 1), size, scale);
         CFTimeInterval took = CACurrentMediaTime() - start;
         CGPDFDocumentRelease(document);
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -299,10 +291,8 @@ static UIImage *RenderPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
     self.rendering = NO;
     NSLog(@"RD pdf: page %lu drawn at %.0fx in %.0f ms", (unsigned long)page + 1, scale,
           took * 1000);
-    if (scale > 1 && took > kSlowPage) {
-        self.renderScale = 1;
-        NSLog(@"RD pdf: pages are slow to draw, using 1x from now on");
-    }
+    if (scale == 1)
+        self.fastSeconds[@(page)] = @(took);
     if (width == self.contentView.bounds.size.width) { // not drawn for a width since left behind
         NSUInteger cost =
             (NSUInteger)(picture.size.width * picture.size.height * scale * scale * 4);
@@ -311,6 +301,80 @@ static UIImage *RenderPage(CGPDFPageRef page, CGSize size, CGFloat scale) {
         view.image = picture;
     }
     [self drawNextPage];
+}
+
+// ---- bookmarks and pages ----
+
+- (BOOL)isBookmarked:(NSUInteger)page {
+    return [self.store bookmarksInSpine:page from:0 to:NSUIntegerMax].count > 0;
+}
+
+/// A red ribbon hanging from the top right of a bookmarked page.
+- (void)updateRibbonOnPageView:(UIImageView *)view page:(NSUInteger)page {
+    const NSInteger kRibbonTag = 451;
+    UIView *ribbon = [view viewWithTag:kRibbonTag];
+    if (![self isBookmarked:page]) {
+        [ribbon removeFromSuperview];
+        return;
+    }
+    if (ribbon)
+        return;
+    static UIImage *image = nil;
+    if (!image) {
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(22, 40), NO, 0);
+        UIBezierPath *path = [UIBezierPath bezierPath];
+        [path moveToPoint:CGPointMake(0, 0)];
+        [path addLineToPoint:CGPointMake(22, 0)];
+        [path addLineToPoint:CGPointMake(22, 40)];
+        [path addLineToPoint:CGPointMake(11, 32)];
+        [path addLineToPoint:CGPointMake(0, 40)];
+        [path closePath];
+        [[UIColor colorWithRed:0.85 green:0.25 blue:0.25 alpha:1] setFill];
+        [path fill];
+        image = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+    }
+    UIImageView *mark = [[UIImageView alloc] initWithImage:image];
+    mark.tag = kRibbonTag;
+    mark.frame = CGRectMake(view.bounds.size.width - 56, 0, 22, 40);
+    mark.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    [view addSubview:mark];
+}
+
+- (void)toggleBookmark {
+    NSUInteger page = self.currentPage;
+    NSArray *marks = [self.store bookmarksInSpine:page from:0 to:NSUIntegerMax];
+    if (marks.count) {
+        for (RDBookmark *mark in marks)
+            [self.store removeBookmarkWithIdentifier:mark.identifier];
+    } else {
+        [self.store addBookmarkAtLocation:[RDLocation locationWithSpineIndex:page offset:0]
+                                    label:nil];
+    }
+    NSError *error = nil;
+    if (![self.store save:&error])
+        NSLog(@"RD could not save bookmarks: %@", error);
+    UIImageView *view = self.pageViews[@(page)];
+    if (view)
+        [self updateRibbonOnPageView:view page:page];
+}
+
+- (void)showPages {
+    __weak typeof(self) weakSelf = self;
+    NSMutableIndexSet *bookmarked = [NSMutableIndexSet indexSet];
+    for (RDBookmark *mark in self.store.bookmarks)
+        [bookmarked addIndex:mark.location.spineIndex];
+    RDPDFPagesViewController *pages = [[RDPDFPagesViewController alloc]
+        initWithDocument:self.document
+                   queue:self.renderQueue
+             currentPage:self.currentPage
+              bookmarked:bookmarked
+                onSelect:^(NSUInteger page) {
+                    [weakSelf.navigationController popToViewController:weakSelf animated:YES];
+                    [weakSelf scrollToPage:page fraction:0];
+                    [weakSelf saveNow];
+                }];
+    [self.navigationController pushViewController:pages animated:YES];
 }
 
 // ---- scrolling, zoom, taps ----
