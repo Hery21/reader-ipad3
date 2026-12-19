@@ -122,12 +122,8 @@ static const CGFloat kButton = 40, kGap = 8, kEdge = 10;
     CGFloat backWidth = MAX(96, self.backButton.bounds.size.width);
     self.backButton.frame = CGRectMake(kEdge, middle - kButton / 2, backWidth, kButton);
     CGFloat left = CGRectGetMaxX(self.backButton.frame) + 16, span = right + kGap - 16 - left;
-    // Centred on the bar when there is room, else in the space between the buttons.
-    CGFloat titleWidth =
-        MAX(0, MIN(span, 2 * MIN(width / 2 - left, right + kGap - 16 - width / 2)));
-    CGFloat titleX = titleWidth > 0 ? (width - titleWidth) / 2 : left;
-    if (titleWidth == 0)
-        titleWidth = span;
+    // Centred in the space between the back button and the tools, so a long title gets all of it.
+    CGFloat titleX = left, titleWidth = MAX(0, span);
     self.titleLabel.frame = CGRectMake(titleX, middle - 20, titleWidth, 22);
     self.subtitleLabel.frame = CGRectMake(titleX, middle + 2, titleWidth, 16);
 }
