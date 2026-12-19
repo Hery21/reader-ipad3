@@ -32,6 +32,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) NSString *cssFamily;
 @end
 
+/// How a page turns: curls like paper, or slides sideways or up and down.
+typedef NS_ENUM(NSUInteger, RDPageTurn) {
+    RDPageTurnCurl,
+    RDPageTurnSlideHorizontal,
+    RDPageTurnSlideVertical,
+    RDPageTurnCount
+};
+
 /// How the reader looks: theme, font, size, spacing and margins, scroll or paged, and brightness.
 /// Every value is kept in range, so a bad saved value can never produce an unreadable page.
 @interface RDReaderSettings : NSObject {
@@ -43,6 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
     double _margin;
     BOOL _paged;
     double _brightness;
+    RDPageTurn _pageTurn;
 }
 
 /// Six presets: White, Sepia, Gray, Dark, Black, Night.
@@ -71,6 +80,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL paged;
 /// 0...1, or a negative number to leave the system brightness alone.
 @property (nonatomic, readonly) double brightness;
+
+/// Curl by default; a value out of range becomes curl. Not part of the layout key.
+@property (nonatomic) RDPageTurn pageTurn;
 
 - (void)setThemeIndex:(NSUInteger)themeIndex
             fontIndex:(NSUInteger)fontIndex

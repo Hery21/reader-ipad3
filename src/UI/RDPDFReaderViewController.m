@@ -335,13 +335,13 @@ static const CGFloat kPageSpacing = 12;
         return;
     static UIImage *image = nil;
     if (!image) {
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(22, 40), NO, 0);
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(40, 60), NO, 0);
         UIBezierPath *path = [UIBezierPath bezierPath];
         [path moveToPoint:CGPointMake(0, 0)];
-        [path addLineToPoint:CGPointMake(22, 0)];
-        [path addLineToPoint:CGPointMake(22, 40)];
-        [path addLineToPoint:CGPointMake(11, 32)];
-        [path addLineToPoint:CGPointMake(0, 40)];
+        [path addLineToPoint:CGPointMake(40, 0)];
+        [path addLineToPoint:CGPointMake(40, 60)];
+        [path addLineToPoint:CGPointMake(20, 48)];
+        [path addLineToPoint:CGPointMake(0, 60)];
         [path closePath];
         [[UIColor colorWithRed:0.85 green:0.25 blue:0.25 alpha:1] setFill];
         [path fill];
@@ -350,7 +350,7 @@ static const CGFloat kPageSpacing = 12;
     }
     UIImageView *mark = [[UIImageView alloc] initWithImage:image];
     mark.tag = kRibbonTag;
-    mark.frame = CGRectMake(view.bounds.size.width - 56, 0, 22, 40);
+    mark.frame = CGRectMake(view.bounds.size.width - 72, 0, 40, 60);
     mark.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     [view addSubview:mark];
 }

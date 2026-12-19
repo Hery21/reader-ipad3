@@ -57,6 +57,7 @@ static double Clamped(double value, double low, double high, double fallback) {
 @synthesize margin = _margin;
 @synthesize paged = _paged;
 @synthesize brightness = _brightness;
+@synthesize pageTurn = _pageTurn;
 
 + (NSArray *)themes {
     static NSArray *themes = nil;
@@ -165,6 +166,10 @@ static double Clamped(double value, double low, double high, double fallback) {
         brightness != brightness || brightness < 0 ? -1 : (brightness > 1 ? 1 : brightness);
 }
 
+- (void)setPageTurn:(RDPageTurn)pageTurn {
+    _pageTurn = pageTurn < RDPageTurnCount ? pageTurn : RDPageTurnCurl;
+}
+
 + (RDReaderSettings *)settingsFromDictionary:(NSDictionary *)dictionary {
     RDReaderSettings *settings = [self defaultSettings];
     if (![dictionary isKindOfClass:[NSDictionary class]])
@@ -193,6 +198,8 @@ static double Clamped(double value, double low, double high, double fallback) {
                      margin:margin
                       paged:paged
                  brightness:brightness];
+    if ([(number = [dictionary objectForKey:@"pageTurn"]) isKindOfClass:[NSNumber class]])
+        settings.pageTurn = [number unsignedIntegerValue];
     return settings;
 }
 
@@ -204,7 +211,9 @@ static double Clamped(double value, double low, double high, double fallback) {
                                      [NSNumber numberWithDouble:_lineSpacing], @"lineSpacing",
                                      [NSNumber numberWithDouble:_margin], @"margin",
                                      [NSNumber numberWithBool:_paged], @"paged",
-                                     [NSNumber numberWithDouble:_brightness], @"brightness", nil];
+                                     [NSNumber numberWithDouble:_brightness], @"brightness",
+                                     [NSNumber numberWithUnsignedInteger:_pageTurn], @"pageTurn",
+                                     nil];
 }
 
 - (RDReaderTheme *)theme {

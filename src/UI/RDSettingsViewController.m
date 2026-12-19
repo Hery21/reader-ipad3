@@ -6,6 +6,7 @@ typedef NS_ENUM(NSInteger, RDSettingsSection) {
     RDSettingsSpacing,
     RDSettingsMargins,
     RDSettingsBrightness,
+    RDSettingsPageTurn,
     RDSettingsFont,
     RDSettingsSectionCount
 };
@@ -39,7 +40,7 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
         _settings = settings;
         _onChange = [onChange copy];
         self.title = @"Settings";
-        self.preferredContentSize = CGSizeMake(360, 620);
+        self.preferredContentSize = CGSizeMake(360, 700);
     }
     return self;
 }
@@ -59,6 +60,7 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
                  margin:margin
                   paged:self.settings.paged
              brightness:brightness];
+    next.pageTurn = self.settings.pageTurn;
     self.settings = next;
     self.onChange(next);
 }
@@ -129,6 +131,14 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
            brightness:slider.value];
 }
 
+- (void)pageTurnChanged:(UISegmentedControl *)control {
+    RDReaderSettings *next =
+        [RDReaderSettings settingsFromDictionary:self.settings.dictionaryRepresentation];
+    next.pageTurn = control.selectedSegmentIndex;
+    self.settings = next;
+    self.onChange(next);
+}
+
 // ---- table ----
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
@@ -140,8 +150,9 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return
-        @[ @"Theme", @"Text size", @"Line spacing", @"Margins", @"Brightness", @"Font" ][section];
+    return @[
+        @"Theme", @"Text size", @"Line spacing", @"Margins", @"Brightness", @"Page turn", @"Font"
+    ][section];
 }
 
 /// A cell holding `control`, stretched across it.
@@ -196,6 +207,10 @@ static NSInteger NearestIndex(NSArray<NSNumber *> *values, double value) {
             forControlEvents:UIControlEventValueChanged];
         return [self cellWithControl:slider];
     }
+    case RDSettingsPageTurn:
+        return [self cellWithControl:[self segmentsWithTitles:@[ @"Curl", @"Slide ↔", @"Slide ↕" ]
+                                                     selected:s.pageTurn
+                                                       action:@selector(pageTurnChanged:)]];
     default: {
         RDReaderFont *font = [RDReaderSettings fonts][indexPath.row];
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault

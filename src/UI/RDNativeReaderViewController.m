@@ -29,6 +29,8 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic, strong) RDBookProgress *bookProgress;
 @property (nonatomic, strong) RDReaderSettings *settings;
 @property (nonatomic, strong) UIPageViewController *pager;
+/// Our tap, long press and highlighter drag, moved onto each new pager.
+@property (nonatomic, copy) NSArray<UIGestureRecognizer *> *ownGestures;
 @property (nonatomic) CGFloat originalBrightness;
 @property (nonatomic) BOOL opened;
 @property (nonatomic) BOOL turning;
@@ -127,37 +129,18 @@ static const CGFloat kTurnZone = 0.2;
         [self showProblem:problem];
         return;
     }
-    self.pager = [[UIPageViewController alloc]
-        initWithTransitionStyle:UIPageViewControllerTransitionStylePageCurl
-          navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal
-                        options:nil];
-    self.pager.doubleSided = YES;
-    self.pager.dataSource = self;
-    self.pager.delegate = self;
-    [self addChildViewController:self.pager];
-    self.pager.view.frame = self.view.bounds;
-    self.pager.view.autoresizingMask =
-        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.view addSubview:self.pager.view];
-    [self.pager didMoveToParentViewController:self];
-    // Our own tap decides: left fifth back, right fifth forward, the rest shows the bar. The
-    // pager's edge taps would compete with it; its swipes stay.
-    for (UIGestureRecognizer *recognizer in self.pager.gestureRecognizers)
-        if ([recognizer isKindOfClass:[UITapGestureRecognizer class]])
-            recognizer.enabled = NO;
     UITapGestureRecognizer *tap =
         [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
     tap.delegate = self;
-    [self.pager.view addGestureRecognizer:tap];
     UILongPressGestureRecognizer *press =
         [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handlePress:)];
     press.delegate = self;
-    [self.pager.view addGestureRecognizer:press];
     self.highlighterPan =
         [[UIPanGestureRecognizer alloc] initWithTarget:self
                                                 action:@selector(handleHighlighterPan:)];
     self.highlighterPan.enabled = NO;
-    [self.pager.view addGestureRecognizer:self.highlighterPan];
+    self.ownGestures = @[ tap, press, self.highlighterPan ];
+    [self buildPager];
     [UIMenuController sharedMenuController].menuItems = @[
         [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(highlightSelection:)],
         [[UIMenuItem alloc] initWithTitle:@"Colour" action:@selector(chooseColour:)],
@@ -333,6 +316,43 @@ static const CGFloat kTurnZone = 0.2;
     return controller;
 }
 
+/// A pager for the chosen page turn, replacing any old one. Curl pages are double-sided so the
+/// curl shows our own back (theme paper) instead of iOS's white; slides need no back.
+- (void)buildPager {
+    if (self.pager) {
+        [self.pager willMoveToParentViewController:nil];
+        [self.pager.view removeFromSuperview];
+        [self.pager removeFromParentViewController];
+    }
+    RDPageTurn turn = self.settings.pageTurn;
+    self.pager = [[UIPageViewController alloc]
+        initWithTransitionStyle:turn == RDPageTurnCurl ? UIPageViewControllerTransitionStylePageCurl
+                                                       : UIPageViewControllerTransitionStyleScroll
+          navigationOrientation:turn == RDPageTurnSlideVertical
+                                    ? UIPageViewControllerNavigationOrientationVertical
+                                    : UIPageViewControllerNavigationOrientationHorizontal
+                        options:nil];
+    self.pager.doubleSided = turn == RDPageTurnCurl;
+    self.pager.dataSource = self;
+    self.pager.delegate = self;
+    [self addChildViewController:self.pager];
+    self.pager.view.frame = self.view.bounds;
+    self.pager.view.autoresizingMask =
+        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view insertSubview:self.pager.view atIndex:0];
+    [self.pager didMoveToParentViewController:self];
+    // Our own tap decides: left fifth back, right fifth forward, the rest shows the bar. The
+    // curl's edge taps would compete with it; its swipes stay.
+    for (UIGestureRecognizer *recognizer in self.pager.gestureRecognizers)
+        if ([recognizer isKindOfClass:[UITapGestureRecognizer class]])
+            recognizer.enabled = NO;
+    for (UIGestureRecognizer *recognizer in self.ownGestures)
+        [self.pager.view addGestureRecognizer:recognizer];
+    self.turning = NO;
+    if (self.highlighting || self.currentPage.selection.length)
+        [self setPageTurningEnabled:NO];
+}
+
 - (RDTextPageView *)currentPage {
     // Found by type: during and after an animated turn the pager may also hold a page back.
     for (UIViewController *controller in self.pager.viewControllers)
@@ -341,9 +361,8 @@ static const CGFloat kTurnZone = 0.2;
     return nil;
 }
 
-// Pages are double-sided so the curl shows our own back (theme paper) instead of iOS's white:
-// the pager walks front, back, front, back... when the app sets a page itself it passes only the
-// front (iOS 9 refuses two for a spine at the edge).
+// A double-sided curl walks front, back, front, back... when the app sets a page itself it passes
+// only the front (iOS 9 refuses two for a spine at the edge).
 
 - (UIViewController *)backOf:(UIViewController *)front {
     UIViewController *back = [[UIViewController alloc] init];
@@ -375,13 +394,15 @@ static const CGFloat kTurnZone = 0.2;
         return [self pageControllerForChapter:front.chapterIndex page:front.page];
     }
     UIViewController *previous = [self frontBefore:(RDTextPageView *)viewController.view];
-    return previous ? [self backOf:previous] : nil;
+    return previous && pageViewController.doubleSided ? [self backOf:previous] : previous;
 }
 
 - (UIViewController *)pageViewController:(UIPageViewController *)pageViewController
        viewControllerAfterViewController:(UIViewController *)viewController {
     if ([viewController.view isKindOfClass:[RDTextPageBackView class]])
         return [self frontAfter:[(RDTextPageBackView *)viewController.view front]];
+    if (!pageViewController.doubleSided)
+        return [self frontAfter:(RDTextPageView *)viewController.view];
     // No back to curl over at the end of the book.
     return [self frontAfter:(RDTextPageView *)viewController.view] ? [self backOf:viewController]
                                                                    : nil;
@@ -439,14 +460,15 @@ static const CGFloat kTurnZone = 0.2;
     __weak typeof(self) weakSelf = self;
     // An animated two-sided curl needs the sheet it lands on, front and back (iOS 9 throws
     // otherwise); without animation it takes the front alone.
-    [self.pager setViewControllers:@[ next, [self backOf:next] ]
-                         direction:forward ? UIPageViewControllerNavigationDirectionForward
-                                           : UIPageViewControllerNavigationDirectionReverse
-                          animated:YES
-                        completion:^(BOOL finished) {
-                            weakSelf.turning = NO;
-                            [weakSelf readerMovedToCurrentPage];
-                        }];
+    [self.pager
+        setViewControllers:self.pager.doubleSided ? @[ next, [self backOf:next] ] : @[ next ]
+                 direction:forward ? UIPageViewControllerNavigationDirectionForward
+                                   : UIPageViewControllerNavigationDirectionReverse
+                  animated:YES
+                completion:^(BOOL finished) {
+                    weakSelf.turning = NO;
+                    [weakSelf readerMovedToCurrentPage];
+                }];
 }
 
 // ---- taps, contents, rotation ----
@@ -492,6 +514,10 @@ static const CGFloat kTurnZone = 0.2;
     for (UIGestureRecognizer *recognizer in self.pager.gestureRecognizers)
         if (![recognizer isKindOfClass:[UITapGestureRecognizer class]])
             recognizer.enabled = enabled;
+    // A sliding pager swipes with its own scroll view instead.
+    for (UIView *view in self.pager.view.subviews)
+        if ([view isKindOfClass:[UIScrollView class]])
+            [(UIScrollView *)view setScrollEnabled:enabled];
 }
 
 - (void)handlePress:(UILongPressGestureRecognizer *)press {
@@ -882,11 +908,16 @@ static NSArray *HighlightColorNames(void) {
 
 - (void)applySettings:(RDReaderSettings *)settings {
     BOOL relayout = ![settings.layoutKey isEqualToString:self.settings.layoutKey];
+    BOOL newTurn = settings.pageTurn != self.settings.pageTurn;
     self.settings = settings;
     [[NSUserDefaults standardUserDefaults] setObject:settings.dictionaryRepresentation
                                               forKey:kSettingsKey];
+    if (newTurn) {
+        [self buildPager];
+        [self showAnchorAnimated:NO];
+    }
     if (!relayout)
-        return; // brightness only, already applied by the panel
+        return; // brightness or page turn only
     // Pages laid out for the old look are useless. Anything already queued finishes first (the
     // queue is serial), so nothing stale survives this.
     dispatch_sync(self.queue, ^{

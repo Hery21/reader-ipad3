@@ -184,3 +184,23 @@ RDTest(textSizeStepsUpAndDownALadderAndStopsAtTheEnds) {
     }
     RDAssertTrue(size == 44);
 }
+
+// ---- page turn ----
+
+RDTest(pageTurnStartsAsCurlIsSavedAndKeptInRange) {
+    RDReaderSettings *settings = [RDReaderSettings defaultSettings];
+    RDAssertEqualInt(RDPageTurnCurl, settings.pageTurn);
+    settings.pageTurn = RDPageTurnSlideVertical;
+    RDReaderSettings *restored =
+        [RDReaderSettings settingsFromDictionary:[settings dictionaryRepresentation]];
+    RDAssertEqualInt(RDPageTurnSlideVertical, restored.pageTurn);
+    settings.pageTurn = 9;
+    RDAssertEqualInt(RDPageTurnCurl, settings.pageTurn);
+    NSDictionary *bad = [NSDictionary dictionaryWithObject:[NSNumber numberWithInt:7]
+                                                    forKey:@"pageTurn"];
+    RDAssertEqualInt(RDPageTurnCurl, [RDReaderSettings settingsFromDictionary:bad].pageTurn);
+    // Turning style does not move the text, so laid-out pages stay good.
+    RDReaderSettings *slid = [RDReaderSettings defaultSettings];
+    slid.pageTurn = RDPageTurnSlideHorizontal;
+    RDAssertEqualObjects([[RDReaderSettings defaultSettings] layoutKey], [slid layoutKey]);
+}

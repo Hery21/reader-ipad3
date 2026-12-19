@@ -36,6 +36,9 @@ fetches any crash.
   with a count and a list.
 - ✓ Highlighter: pick a colour first, drag to highlight, the bar stays, tap the button to stop.
 - ✓ Bookmark marks the page with a ribbon; tapping it again on that page removes it.
+- ☐ The ribbon is wider now (EPUB and PDF).
+- ☐ Aa → Page turn: Curl, Slide ↔ and Slide ↕ each turn pages by swipe and by edge tap; the choice
+  is kept after closing the book; the highlighter and text selection still stop swipes in each.
 - ✓ Notes list: highlights, notes and bookmarks in reading order; tap jumps; swipe deletes.
 - ☐ Highlights stay on their words after a font change and a rotation.
 - ☐ (Repair) a highlight whose offsets drifted is still drawn on its quote. Only testable with a
