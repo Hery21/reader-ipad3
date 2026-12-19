@@ -1,6 +1,6 @@
 #import "RDAppDelegate.h"
-#import "RDBookListViewController.h"
 #import "RDInbox.h"
+#import "RDLibraryViewController.h"
 
 // Books are dropped here over USB (afcclient put) and imported when the app starts or comes to the
 // front.
@@ -90,7 +90,7 @@ static NSString *RunDeviceTestsIfRequested(void) {
             NSLog(@"RD library.json was damaged and has been set aside as library.json.bad");
         [self importInbox];
         UINavigationController *navigation = [[UINavigationController alloc]
-            initWithRootViewController:[[RDBookListViewController alloc]
+            initWithRootViewController:[[RDLibraryViewController alloc]
                                            initWithLibrary:self.library
                                                      cache:self.cache]];
         self.window.rootViewController = navigation;
@@ -110,6 +110,34 @@ static NSString *RunDeviceTestsIfRequested(void) {
             added++;
     }
     return added;
+}
+
+/// "Open in..." from another app: iOS puts a copy in Documents/Inbox; import it and delete the
+/// copy.
+- (BOOL)application:(UIApplication *)app
+            openURL:(NSURL *)url
+            options:(NSDictionary<NSString *, id> *)options {
+    if (!self.library || !url.isFileURL)
+        return NO;
+    NSError *error = nil;
+    BOOL isNew = NO;
+    RDBook *book = [self.library importBookAtPath:url.path isNew:&isNew error:&error];
+    [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
+    NSLog(@"RD open in %@: %@", url.lastPathComponent,
+          book ? (isNew ? @"added" : @"already in the library") : error.localizedDescription);
+    if (!book) {
+        UIAlertController *alert =
+            [UIAlertController alertControllerWithTitle:@"Could not add the book"
+                                                message:error.localizedDescription
+                                         preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:nil]];
+        [self.window.rootViewController presentViewController:alert animated:YES completion:nil];
+        return NO;
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"RDLibraryChanged" object:nil];
+    return YES;
 }
 
 - (void)applicationDidBecomeActive:(UIApplication *)application {
