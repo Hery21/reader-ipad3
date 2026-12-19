@@ -85,6 +85,10 @@ typedef NS_ENUM(NSUInteger, RDTextBlock) {
 /// or just that character if it is not part of a word. Past the end: an empty range at the end.
 - (NSRange)wordRangeAtIndex:(NSUInteger)index;
 
+/// Where the paragraph holding `index` starts (paragraphs end at "\n"; a line break inside one does
+/// not count). Past the end: the start of the last paragraph.
+- (NSUInteger)paragraphStartAtIndex:(NSUInteger)index;
+
 @end
 
 NS_ASSUME_NONNULL_END

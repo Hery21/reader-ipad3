@@ -496,6 +496,13 @@ static BOOL IsWordCharacter(NSString *string, NSUInteger i) {
     return NSMakeRange(start, end - start);
 }
 
+- (NSUInteger)paragraphStartAtIndex:(NSUInteger)index {
+    NSUInteger start = MIN(index, _string.length);
+    while (start > 0 && [_string characterAtIndex:start - 1] != '\n')
+        start--;
+    return start;
+}
+
 - (NSUInteger)indexAtSourceOffset:(NSUInteger)offset {
     const RDTextSegment *segments = (const RDTextSegment *)_segments.bytes;
     for (NSUInteger i = 0; i < self.segmentCount; i++) {

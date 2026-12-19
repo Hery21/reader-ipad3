@@ -226,3 +226,14 @@ RDTest(textFlowFindsTheWordAtAnIndex) {
     RDAssertEqualInt(s.length, [flow wordRangeAtIndex:999].location);
     RDAssertEqualInt(0, [flow wordRangeAtIndex:999].length);
 }
+
+RDTest(textFlowFindsWhereAParagraphStarts) {
+    RDTextFlow *flow = Flow(@"<p>one<br/>two</p><p>three</p>");
+    RDAssertEqualObjects(@"one two\nthree", flow.string);
+    RDAssertEqualInt(0, [flow paragraphStartAtIndex:0]);
+    RDAssertEqualInt(0, [flow paragraphStartAtIndex:5]); // a line break is not a new paragraph
+    RDAssertEqualInt(0, [flow paragraphStartAtIndex:7]); // the break itself ends the paragraph
+    RDAssertEqualInt(8, [flow paragraphStartAtIndex:8]);
+    RDAssertEqualInt(8, [flow paragraphStartAtIndex:12]);
+    RDAssertEqualInt(8, [flow paragraphStartAtIndex:999]); // past the end: the last paragraph
+}
