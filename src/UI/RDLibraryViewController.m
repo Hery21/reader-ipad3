@@ -57,7 +57,7 @@ static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
         _filter = filter >= 0 && filter <= RDLibraryFilterFinished ? (RDLibraryFilter)filter
                                                                    : RDLibraryFilterAll;
         _listMode = [defaults boolForKey:kListKey];
-        self.title = @"451";
+        self.title = @"Vidya";
         self.automaticallyAdjustsScrollViewInsets = NO;
     }
     return self;

@@ -1,6 +1,6 @@
-# reader-ipad3 ("451")
+# reader-ipad3 ("Vidya")
 
-A personal EPUB/PDF reader for the user's own **iPad 3 (A5X, 32-bit armv7, iOS 9.3.6)**. Objective-C + a web view, built on Linux with Theos, installed over USB onto a **jailbroken** iPad. No store, no accounts. App display name **451**, bundle id `dev.local.reader`.
+A personal EPUB/PDF reader for the user's own **iPad 3 (A5X, 32-bit armv7, iOS 9.3.6)**. Objective-C + a web view, built on Linux with Theos, installed over USB onto a **jailbroken** iPad. No store, no accounts. App display name **Vidya** (was 451; the on-device folder `/451` and the repo name stay), bundle id `dev.local.reader`.
 
 ## Read these, in this order
 
