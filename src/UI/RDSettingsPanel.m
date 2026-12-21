@@ -439,7 +439,6 @@ static CGRect SegmentFrame(NSInteger i, CGFloat width) {
                         fontSize:next.fontSize
                      lineSpacing:next.lineSpacing
                           margin:next.margin
-                           paged:next.paged
                       brightness:next.brightness];
          }
         rebuild:YES];
@@ -453,7 +452,6 @@ static CGRect SegmentFrame(NSInteger i, CGFloat width) {
                         fontSize:[RDReaderSettings fontSizeAfter:next.fontSize step:step.tag]
                      lineSpacing:next.lineSpacing
                           margin:next.margin
-                           paged:next.paged
                       brightness:next.brightness];
          }
         rebuild:YES];
@@ -467,7 +465,6 @@ static CGRect SegmentFrame(NSInteger i, CGFloat width) {
                    fontSize:next.fontSize
                 lineSpacing:[SpacingValues()[button.tag] doubleValue]
                      margin:next.margin
-                      paged:next.paged
                  brightness:next.brightness];
     }];
 }
@@ -480,7 +477,6 @@ static CGRect SegmentFrame(NSInteger i, CGFloat width) {
                    fontSize:next.fontSize
                 lineSpacing:next.lineSpacing
                      margin:[MarginValues()[button.tag] doubleValue]
-                      paged:next.paged
                  brightness:next.brightness];
     }];
 }
@@ -493,7 +489,6 @@ static CGRect SegmentFrame(NSInteger i, CGFloat width) {
                         fontSize:next.fontSize
                      lineSpacing:next.lineSpacing
                           margin:next.margin
-                           paged:next.paged
                       brightness:next.brightness];
          }
         rebuild:YES];
@@ -528,7 +523,6 @@ static CGRect SegmentFrame(NSInteger i, CGFloat width) {
                         fontSize:next.fontSize
                      lineSpacing:next.lineSpacing
                           margin:next.margin
-                           paged:next.paged
                       brightness:slider.value];
          }
         rebuild:NO];

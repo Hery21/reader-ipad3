@@ -8,7 +8,6 @@ RDTest(settingsStartWithSensibleDefaults) {
     RDAssertTrue(settings.fontSize == 20);
     RDAssertTrue(settings.lineSpacing == 1.5);
     RDAssertTrue(settings.margin == 48);
-    RDAssertTrue(settings.paged);
     RDAssertTrue(settings.brightness < 0); // leave the system brightness alone
 }
 
@@ -41,26 +40,14 @@ RDTest(thereAreFontChoicesAndTheFirstIsTheBooksOwn) {
 
 RDTest(outOfRangeValuesAreClamped) {
     RDReaderSettings *settings = [RDReaderSettings defaultSettings];
-    [settings setThemeIndex:99
-                  fontIndex:99
-                   fontSize:3
-                lineSpacing:9
-                     margin:-5
-                      paged:YES
-                 brightness:7];
+    [settings setThemeIndex:99 fontIndex:99 fontSize:3 lineSpacing:9 margin:-5 brightness:7];
     RDAssertEqualInt(5, settings.themeIndex);
     RDAssertEqualInt([RDReaderSettings fonts].count - 1, settings.fontIndex);
     RDAssertTrue(settings.fontSize == 12);
     RDAssertTrue(settings.lineSpacing == 2.0);
     RDAssertTrue(settings.margin == 0);
     RDAssertTrue(settings.brightness == 1);
-    [settings setThemeIndex:0
-                  fontIndex:0
-                   fontSize:500
-                lineSpacing:0
-                     margin:9999
-                      paged:NO
-                 brightness:-4];
+    [settings setThemeIndex:0 fontIndex:0 fontSize:500 lineSpacing:0 margin:9999 brightness:-4];
     RDAssertTrue(settings.fontSize == 44);
     RDAssertTrue(settings.lineSpacing == 1.2);
     RDAssertTrue(settings.margin == 120);
@@ -69,13 +56,7 @@ RDTest(outOfRangeValuesAreClamped) {
 
 RDTest(nonsenseNumbersFallBackToTheDefaults) {
     RDReaderSettings *settings = [RDReaderSettings defaultSettings];
-    [settings setThemeIndex:0
-                  fontIndex:0
-                   fontSize:NAN
-                lineSpacing:NAN
-                     margin:NAN
-                      paged:YES
-                 brightness:NAN];
+    [settings setThemeIndex:0 fontIndex:0 fontSize:NAN lineSpacing:NAN margin:NAN brightness:NAN];
     RDAssertTrue(settings.fontSize == 20);
     RDAssertTrue(settings.lineSpacing == 1.5);
     RDAssertTrue(settings.margin == 48);
@@ -84,19 +65,12 @@ RDTest(nonsenseNumbersFallBackToTheDefaults) {
 
 RDTest(settingsRoundTripThroughADictionary) {
     RDReaderSettings *settings = [RDReaderSettings defaultSettings];
-    [settings setThemeIndex:4
-                  fontIndex:3
-                   fontSize:30
-                lineSpacing:1.8
-                     margin:72
-                      paged:NO
-                 brightness:0.25];
+    [settings setThemeIndex:4 fontIndex:3 fontSize:30 lineSpacing:1.8 margin:72 brightness:0.25];
     RDReaderSettings *restored =
         [RDReaderSettings settingsFromDictionary:[settings dictionaryRepresentation]];
     RDAssertEqualInt(4, restored.themeIndex);
     RDAssertEqualInt(3, restored.fontIndex);
     RDAssertTrue(restored.fontSize == 30 && restored.lineSpacing == 1.8 && restored.margin == 72);
-    RDAssertTrue(!restored.paged);
     RDAssertTrue(restored.brightness == 0.25);
 }
 
@@ -108,13 +82,11 @@ RDTest(aDamagedDictionaryGivesDefaultsForWhatIsWrong) {
     NSDictionary *mixed = @{
         @"theme" : @"not a number",
         @"fontSize" : [NSNumber numberWithInt:28],
-        @"paged" : @"yes",
         @"margin" : [NSNumber numberWithInt:-9]
     };
     RDReaderSettings *restored = [RDReaderSettings settingsFromDictionary:mixed];
     RDAssertEqualInt(defaults.themeIndex, restored.themeIndex); // wrong type: default
     RDAssertTrue(restored.fontSize == 28);                      // good value kept
-    RDAssertTrue(restored.paged == defaults.paged);
     RDAssertTrue(restored.margin == 0); // out of range: clamped, not discarded
 }
 
@@ -126,19 +98,18 @@ RDTest(theLayoutKeyChangesWithAnythingThatMovesTheText) {
     RDAssertTrue(key.length > 0);
     RDAssertEqualObjects(key, [[RDReaderSettings defaultSettings] layoutKey]);
     // Each of these changes the picture of every page, so each must change the key.
-    // theme, font, size, spacing, margin, paged
-    static const double changes[][6] = {
-        {2, 0, 20, 1.5, 48, 1}, {1, 3, 20, 1.5, 48, 1}, {1, 0, 22, 1.5, 48, 1},
-        {1, 0, 20, 1.7, 48, 1}, {1, 0, 20, 1.5, 64, 1}, {1, 0, 20, 1.5, 48, 0},
+    // theme, font, size, spacing, margin
+    static const double changes[][5] = {
+        {2, 0, 20, 1.5, 48}, {1, 3, 20, 1.5, 48}, {1, 0, 22, 1.5, 48},
+        {1, 0, 20, 1.7, 48}, {1, 0, 20, 1.5, 64},
     };
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 5; i++) {
         RDReaderSettings *other = [RDReaderSettings defaultSettings];
         [other setThemeIndex:(NSUInteger)changes[i][0]
                    fontIndex:(NSUInteger)changes[i][1]
                     fontSize:changes[i][2]
                  lineSpacing:changes[i][3]
                       margin:changes[i][4]
-                       paged:changes[i][5] != 0
                   brightness:-1];
         RDAssertTrue(![[other layoutKey] isEqualToString:key]);
     }
@@ -152,7 +123,6 @@ RDTest(theLayoutKeyIgnoresBrightness) {
             fontSize:a.fontSize
          lineSpacing:a.lineSpacing
               margin:a.margin
-               paged:a.paged
           brightness:0.3];
     RDAssertEqualObjects([a layoutKey], [b layoutKey]);
 }

@@ -257,7 +257,7 @@ position), so they show in both views.
 
 ### 8.6b Spike result (Dec 20 2026): MuPDF works on the iPad 3
 MuPDF 1.25.6 was built for armv7 / iOS 9 with the Theos clang (no changes to its code; formats we do
-not need switched off; build recipe in `/run/media/hery21/Backup/experiment/mupdf-spike/build.sh`, full
+not need switched off; build recipe in `tools/build-mupdf.sh` (the spike folder was deleted Dec 21), full
 output in `spike-result.txt` there) and run on the iPad on both sample PDFs:
 
 | Measure | Result |

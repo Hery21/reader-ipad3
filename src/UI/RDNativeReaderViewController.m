@@ -39,7 +39,7 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic, strong) RDBookProgress *bookProgress;
 @property (nonatomic, strong) RDReaderSettings *settings;
 @property (nonatomic, strong) UIPageViewController *pager;
-/// Our tap, long press and highlighter drag, moved onto each new pager.
+/// Our tap and long press, moved onto each new pager.
 @property (nonatomic, copy) NSArray<UIGestureRecognizer *> *ownGestures;
 /// The continuous scroll, used instead of the pager when the page turn is Scroll: the chapters it
 /// holds (strip, and the laid-out chapters in the same order) and the page views on screen.
@@ -62,11 +62,6 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic) NSRange selectionStartWord;
 /// The highlight whose menu (Remove) is showing, if any.
 @property (nonatomic, strong) RDHighlight *menuHighlight;
-/// Highlighter mode: a drag across text highlights it; swipes do not turn pages (edge taps still
-/// do).
-@property (nonatomic) BOOL highlighting;
-@property (nonatomic, strong) UIPanGestureRecognizer *highlighterPan;
-@property (nonatomic) NSUInteger highlighterColor;
 @property (nonatomic, strong) RDReaderBar *bar;
 /// The floating menu over a selection or highlight, and the colour a plain Highlight uses.
 @property (nonatomic, weak) RDSelectionMenu *menu;
@@ -74,7 +69,6 @@ static const CGFloat kTurnZone = 0.2;
 @property (nonatomic, strong) RDSelectionHandles *handles;
 @property (nonatomic, weak) RDSettingsPanel *panel; // the Aa card, while open
 @property (nonatomic) NSUInteger lastColor;
-@property (nonatomic, strong) UIButton *highlighterButton;
 @property (nonatomic, strong) UIButton *bookmarkButton;
 @property (nonatomic, strong) NSArray<UILabel *> *edgeHints; // "‹" and "›", shown briefly
 /// Where the reader is: changed only when the reader turns a page, never by a relayout.
@@ -174,12 +168,7 @@ static const CGFloat kTurnZone = 0.2;
     UILongPressGestureRecognizer *press =
         [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handlePress:)];
     press.delegate = self;
-    self.highlighterPan =
-        [[UIPanGestureRecognizer alloc] initWithTarget:self
-                                                action:@selector(handleHighlighterPan:)];
-    self.highlighterPan.enabled = NO;
-    self.highlighterPan.delegate = self;
-    self.ownGestures = @[ tap, press, self.highlighterPan ];
+    self.ownGestures = @[ tap, press ];
     [self buildPager];
     NSInteger colour =
         [[NSUserDefaults standardUserDefaults] integerForKey:@"RDLastHighlightColor"];
@@ -398,8 +387,6 @@ static const CGFloat kTurnZone = 0.2;
             recognizer.enabled = NO;
     for (UIGestureRecognizer *recognizer in self.ownGestures)
         [self.pager.view addGestureRecognizer:recognizer];
-    if (self.highlighting)
-        [self setPageTurningEnabled:NO];
 }
 
 - (RDTextPageView *)currentPage {
@@ -574,8 +561,6 @@ static const CGFloat kTurnZone = 0.2;
     [self.view insertSubview:self.ribbonView aboveSubview:self.scroller];
     for (UIGestureRecognizer *recognizer in self.ownGestures)
         [self.scroller addGestureRecognizer:recognizer];
-    if (self.highlighting)
-        [self setPageTurningEnabled:NO];
 }
 
 - (CGFloat)rowHeight {
@@ -847,7 +832,6 @@ static const CGFloat kTurnZone = 0.2;
                         label:@"Contents"
                        target:self
                        action:@selector(showContents)];
-    // The Highlighter button is gone (long-press selects); its mode below is not reachable now.
     self.bookmarkButton = [self.bar addToolWithIcon:[RDLibraryIcons bookmark]
                                               label:@"Bookmark"
                                              target:self
@@ -944,7 +928,7 @@ static const CGFloat kTurnZone = 0.2;
         [self turnForward:NO];
     else if (x > width * (1 - kTurnZone))
         [self turnForward:YES];
-    else if (!self.highlighting) // the bar stays while highlighting: its button stops it
+    else
         [self setBarShown:!self.bar.shown];
 }
 
@@ -972,7 +956,6 @@ static const CGFloat kTurnZone = 0.2;
         if (index == NSNotFound)
             return;
         self.selectionStartWord = [page.chapter.flow wordRangeAtIndex:index];
-        page.selectionColor = nil; // a selection, not the highlighter
         page.selection = self.selectionStartWord;
         [self setPageTurningEnabled:NO];
         break;
@@ -1012,93 +995,7 @@ static const CGFloat kTurnZone = 0.2;
     self.menuHighlight = nil;
     [self.menu dismiss];
     [self.handles hide];
-    [self setPageTurningEnabled:!self.highlighting];
-}
-
-// ---- highlighter mode ----
-
-static NSArray *HighlightColorNames(void) {
-    return @[ @"Yellow", @"Green", @"Blue", @"Pink", @"Orange" ];
-}
-
-/// Off: pick a colour, then highlighting starts in it. On: stops.
-- (void)highlighterTapped:(UIButton *)button {
-    if (self.highlighting) {
-        [self stopHighlighting];
-        return;
-    }
-    UIAlertController *sheet =
-        [UIAlertController alertControllerWithTitle:@"Highlight in"
-                                            message:nil
-                                     preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
-    NSArray *names = HighlightColorNames();
-    for (NSUInteger i = 0; i < names.count; i++)
-        [sheet addAction:[UIAlertAction actionWithTitle:names[i]
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *action) {
-                                                    [weakSelf startHighlightingInColor:i];
-                                                }]];
-    sheet.popoverPresentationController.sourceView = button;
-    sheet.popoverPresentationController.sourceRect = button.bounds;
-    [self presentViewController:sheet animated:YES completion:nil];
-}
-
-- (void)startHighlightingInColor:(NSUInteger)color {
-    [self clearSelection];
-    self.highlighting = YES;
-    self.highlighterColor = color;
-    self.highlighterPan.enabled = YES;
-    [self setPageTurningEnabled:NO];
-    // The button fills with the highlight colour, so the bar shows what colour is on.
-    [self.bar setTool:self.highlighterButton
-          activeColor:[[RDTextPageView highlightColor:color] colorWithAlphaComponent:1]];
-}
-
-- (void)stopHighlighting {
-    self.highlighting = NO;
-    self.highlighterPan.enabled = NO;
-    [self.bar setTool:self.highlighterButton activeColor:nil];
-    [self clearSelection];
-}
-
-/// Dragging over text in highlighter mode: whole words from where the finger went down to where it
-/// is, saved as a highlight when the finger lifts.
-- (void)handleHighlighterPan:(UIPanGestureRecognizer *)pan {
-    RDTextPageView *page = self.currentPage;
-    switch (pan.state) {
-    case UIGestureRecognizerStateBegan: {
-        // Where the finger went down, not where the pan was recognised a little later.
-        CGPoint start = [pan locationInView:page];
-        CGPoint moved = [pan translationInView:page];
-        start = CGPointMake(start.x - moved.x, start.y - moved.y);
-        NSUInteger index = [page characterIndexAtPoint:start nearest:NO];
-        if (index == NSNotFound)
-            return;
-        self.selectionStartWord = [page.chapter.flow wordRangeAtIndex:index];
-        page.selectionColor = [RDTextPageView highlightColor:self.highlighterColor];
-        page.selection = self.selectionStartWord;
-        break;
-    }
-    case UIGestureRecognizerStateChanged: {
-        if (!page.selection.length)
-            return;
-        NSUInteger index = [page characterIndexAtPoint:[pan locationInView:page] nearest:YES];
-        if (index != NSNotFound)
-            page.selection =
-                NSUnionRange(self.selectionStartWord, [page.chapter.flow wordRangeAtIndex:index]);
-        break;
-    }
-    case UIGestureRecognizerStateEnded:
-        if (page.selection.length) {
-            [self addHighlightFromSelectionInColor:self.highlighterColor];
-            [self highlightsChanged];
-        }
-        break;
-    default:
-        [self clearSelection];
-        break;
-    }
+    [self setPageTurningEnabled:YES];
 }
 
 - (NSString *)selectedText {
@@ -1334,8 +1231,7 @@ static NSArray *HighlightColorNames(void) {
 - (void)goToLocation:(RDLocation *)location {
     if (location.spineIndex >= self.package.spine.count)
         return;
-    if (!self.highlighting) // its off button lives on the bar
-        [self setBarShown:NO];
+    [self setBarShown:NO];
     self.anchor = location;
     [self showAnchorAnimated:NO];
     [self saveNow];
@@ -1413,8 +1309,7 @@ static NSArray *HighlightColorNames(void) {
 }
 
 - (void)goToEntry:(RDEPUBTOCEntry *)entry {
-    if (!self.highlighting) // its off button lives on the bar
-        [self setBarShown:NO];
+    [self setBarShown:NO];
     if (entry.spineIndex == NSNotFound || entry.spineIndex >= self.package.spine.count)
         return;
     NSUInteger offset = 0;

@@ -113,7 +113,7 @@
         [self fillRange:[self rangeOfHighlight:highlight]];
     }
     if (self.selection.length) {
-        [self.selectionColor ?: [UIColor colorWithRed:0.25 green:0.5 blue:1 alpha:0.3] setFill];
+        [[UIColor colorWithRed:0.25 green:0.5 blue:1 alpha:0.3] setFill];
         [self fillRange:self.selection];
     }
     for (RDHighlight *highlight in self.highlights) {

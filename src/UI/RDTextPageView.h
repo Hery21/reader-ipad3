@@ -19,8 +19,6 @@
 @property (nonatomic) NSRange selection;
 /// Whether this page holds a bookmark (a ribbon is drawn at the top).
 @property (nonatomic) BOOL bookmarked;
-/// The selection's colour; nil for the usual blue (the highlighter shows its own colour).
-@property (nonatomic, strong) UIColor *selectionColor;
 /// The red bookmark ribbon (40 x 60 points), for the readers to show.
 + (UIImage *)ribbonImage;
 /// Highlight colour `index` (0...4: yellow, green, blue, pink, orange) as drawn on the page.

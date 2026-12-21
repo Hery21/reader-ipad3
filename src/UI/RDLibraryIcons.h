@@ -14,7 +14,6 @@
 + (UIImage *)back;
 + (UIImage *)textSettings;
 + (UIImage *)contents;
-+ (UIImage *)highlighter;
 + (UIImage *)bookmark;
 + (UIImage *)bookmarkFilled;
 + (UIImage *)notes;
@@ -26,5 +25,4 @@
 /// The four corners of a rounded rectangle, as a stretchable template picture: laid over a square
 /// picture and tinted the colour behind it, it rounds the picture's corners without redrawing it.
 + (UIImage *)cornerMaskWithRadius:(CGFloat)radius;
-+ (UIImage *)clear;
 @end

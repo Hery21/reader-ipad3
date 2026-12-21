@@ -53,7 +53,7 @@ typedef NS_ENUM(NSUInteger, RDPageTurn) {
     RDPageTurnCount
 };
 
-/// How the reader looks: theme, font, size, spacing and margins, scroll or paged, and brightness.
+/// How the reader looks: theme, font, size, spacing and margins, and brightness.
 /// Every value is kept in range, so a bad saved value can never produce an unreadable page.
 @interface RDReaderSettings : NSObject {
   @private
@@ -62,7 +62,6 @@ typedef NS_ENUM(NSUInteger, RDPageTurn) {
     double _fontSize;
     double _lineSpacing;
     double _margin;
-    BOOL _paged;
     double _brightness;
     RDPageTurn _pageTurn;
 }
@@ -89,8 +88,6 @@ typedef NS_ENUM(NSUInteger, RDPageTurn) {
 @property (nonatomic, readonly) double lineSpacing;
 /// Space left and right of the text in px, 0...120.
 @property (nonatomic, readonly) double margin;
-/// Horizontal pages (YES) or one long scroll (NO).
-@property (nonatomic, readonly) BOOL paged;
 /// 0...1, or a negative number to leave the system brightness alone.
 @property (nonatomic, readonly) double brightness;
 
@@ -102,14 +99,13 @@ typedef NS_ENUM(NSUInteger, RDPageTurn) {
              fontSize:(double)fontSize
           lineSpacing:(double)lineSpacing
                margin:(double)margin
-                paged:(BOOL)paged
            brightness:(double)brightness;
 
 - (RDReaderTheme *)theme;
 - (RDReaderFont *)font;
 
 /// A short name for everything that changes how the text lies on the page (theme, font, size,
-/// spacing, margin, scroll or paged; not brightness), safe in a file name. Pictures of pages are
+/// spacing, margin; not brightness), safe in a file name. Pictures of pages are
 /// only good for the layout they were taken with, so they are filed under this.
 - (NSString *)layoutKey;
 

@@ -9,9 +9,8 @@
 @property (nonatomic) CGSize pageSize;
 @property (nonatomic, strong) RDPageText *pageText;
 @property (nonatomic, copy) NSArray<RDHighlight *> *highlights;
-/// Characters shown as selected (length 0 for none), in `selectionColor` (nil: the usual blue).
+/// Characters shown as selected (length 0 for none).
 @property (nonatomic) NSRange selection;
-@property (nonatomic, strong) UIColor *selectionColor;
 
 /// A point in this view as a point on the page, in PDF points.
 - (CGPoint)pagePointFromViewPoint:(CGPoint)point;

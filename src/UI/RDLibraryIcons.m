@@ -134,29 +134,6 @@ static void DrawGlyph(NSString *text, UIFont *font) {
     });
 }
 
-+ (UIImage *)highlighter {
-    return Icon(^{
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        CGContextSaveGState(context);
-        CGContextTranslateCTM(context, 13, 10);
-        CGContextRotateCTM(context, M_PI / 4);
-        // The pen: a body, and a chisel tip.
-        Stroke([UIBezierPath bezierPathWithRoundedRect:CGRectMake(-3.5, -8, 7, 11)
-                                          cornerRadius:1.5]);
-        UIBezierPath *tip = [UIBezierPath bezierPath];
-        [tip moveToPoint:CGPointMake(-3.5, 3)];
-        [tip addLineToPoint:CGPointMake(-1.5, 8)];
-        [tip addLineToPoint:CGPointMake(1.5, 8)];
-        [tip addLineToPoint:CGPointMake(3.5, 3)];
-        [tip fill];
-        CGContextRestoreGState(context);
-        UIBezierPath *stroke = [UIBezierPath bezierPath];
-        [stroke moveToPoint:CGPointMake(3, 21)];
-        [stroke addLineToPoint:CGPointMake(13, 21)];
-        Stroke(stroke);
-    });
-}
-
 static UIBezierPath *RibbonPath(void) {
     UIBezierPath *path = [UIBezierPath bezierPath];
     [path moveToPoint:CGPointMake(7, 3.5)];
@@ -292,18 +269,6 @@ static UIImage *LargeIcon(void (^draw)(void)) {
     UIGraphicsEndImageContext();
     return [[image resizableImageWithCapInsets:UIEdgeInsetsMake(radius, radius, radius, radius)]
         imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-}
-
-+ (UIImage *)clear {
-    return Icon(^{
-        Stroke([UIBezierPath bezierPathWithOvalInRect:CGRectMake(3, 3, 18, 18)]);
-        UIBezierPath *cross = [UIBezierPath bezierPath];
-        [cross moveToPoint:CGPointMake(9, 9)];
-        [cross addLineToPoint:CGPointMake(15, 15)];
-        [cross moveToPoint:CGPointMake(15, 9)];
-        [cross addLineToPoint:CGPointMake(9, 15)];
-        Stroke(cross);
-    });
 }
 
 @end

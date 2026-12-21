@@ -23,9 +23,9 @@ the native reader follows in `kybook-reader-architecture.md`.
 |---|---|
 | M0-M2 | Done (harness, spikes, Core). |
 | M3 EPUB reader | **Done, native** (the web-view reader was deleted on Dec 19; last in `746c770`). Seen working. |
-| M4 annotations | Done: selection, Copy/Define, highlights in 5 colours, notes with margin icons, highlighter mode, bookmarks, notes list, repair by quote. Seen working except the repair (needs a changed book). |
+| M4 annotations | Done: selection, Copy/Define, highlights in 5 colours, notes with margin icons, bookmarks, notes list, repair by quote. Seen working except the repair (needs a changed book). |
 | M5 library | Done: cover grid, hold to delete, Open in..., `push-book.sh`. Redesigned Dec 20 (Sunrise/Midnight, search, list/grid, filter, Continue-reading card): built, not yet seen on the iPad (`docs/library-ui-spec.md`). |
-| M6 PDF reader | Done: page column, sharpen cheap pages, Go to Page, Pages thumbnails, bookmarks. **Built, not yet seen:** note pins, PDF notes list, sharp zoomed-in pieces. |
+| M6 PDF reader | Done: page column, sharpen cheap pages, Pages thumbnails, bookmarks. **Built, not yet seen:** note pins, PDF notes list, sharp zoomed-in pieces. |
 | M7 polish | Device checklist written (`device-checklist.md`, with ✓/☐). Not done: a long memory soak, Core tests on the iPad for this build. |
 
 ## 3. Code map
@@ -83,12 +83,12 @@ the native reader follows in `kybook-reader-architecture.md`.
   just the page holding the first line; only turning moves the anchor. A jump or the scroll has no
   end, so the page holding the anchor is shown (and its end recorded). Same offsets as the old web reader, so saved places carried over.
 - **Taps:** the outer fifth of each side turns (`kTurnZone`), the rest shows or hides the bar
-  (which holds Aa, Contents, Highlighter, Bookmark, Notes). The pager's own taps are disabled.
+  (which holds Aa, Contents, Bookmark, Notes; the PDF bar adds Pages). The pager's own taps are disabled.
 - **Selection:** long press picks a word (`RDTextFlow wordRangeAtIndex:`), dragging extends by
   words, the pager's swipes are disabled until the selection is cleared. `UIMenuController` items:
   Highlight, Colour, Note, Define, Remove (+ system Copy), shown by `canPerformAction:`.
-- **Highlighter:** the bar button asks for a colour, then a pan recognizer highlights drags; the
-  bar stays; tapping the button again stops it. Jumps keep the bar while it is on.
+- **Highlighter mode** (a bar button and a one-finger drag) was removed on Dec 21: long-press
+  selection, its menu and the drag handles do the job.
 - **Notes:** margin icons per paragraph (`paragraphStartAtIndex:`), drawn by the page view.
 
 ## 5. How the PDF reader works
@@ -131,7 +131,6 @@ the native reader follows in `kybook-reader-architecture.md`.
   make the first visit and each rotation slow. Not seen with the sample books. Lay out lazily if it
   happens.
 - Not measured: memory over a long session with many chapters and big PDFs.
-- `RDReaderSettings.paged` is unused (from the web reader); `pageTurn` replaced it.
 - In the EPUB scroll a short last page of a chapter leaves a gap before the next chapter, and the
   bookmark ribbon is drawn at each page's top inside the column.
 - Repaired highlight places are found again on each draw, not saved.

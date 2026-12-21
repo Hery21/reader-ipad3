@@ -69,7 +69,6 @@ static double Clamped(double value, double low, double high, double fallback) {
 @synthesize fontSize = _fontSize;
 @synthesize lineSpacing = _lineSpacing;
 @synthesize margin = _margin;
-@synthesize paged = _paged;
 @synthesize brightness = _brightness;
 @synthesize pageTurn = _pageTurn;
 
@@ -158,7 +157,6 @@ static double Clamped(double value, double low, double high, double fallback) {
                    fontSize:kDefaultFontSize
                 lineSpacing:kDefaultLineSpacing
                      margin:kDefaultMargin
-                      paged:YES
                  brightness:-1];
     return settings;
 }
@@ -168,14 +166,12 @@ static double Clamped(double value, double low, double high, double fallback) {
              fontSize:(double)fontSize
           lineSpacing:(double)lineSpacing
                margin:(double)margin
-                paged:(BOOL)paged
            brightness:(double)brightness {
     _themeIndex = MIN(themeIndex, [RDReaderSettings themes].count - 1);
     _fontIndex = MIN(fontIndex, [RDReaderSettings fonts].count - 1);
     _fontSize = Clamped(fontSize, kMinFontSize, kMaxFontSize, kDefaultFontSize);
     _lineSpacing = Clamped(lineSpacing, kMinLineSpacing, kMaxLineSpacing, kDefaultLineSpacing);
     _margin = Clamped(margin, kMinMargin, kMaxMargin, kDefaultMargin);
-    _paged = paged;
     _brightness =
         brightness != brightness || brightness < 0 ? -1 : (brightness > 1 ? 1 : brightness);
 }
@@ -202,15 +198,11 @@ static double Clamped(double value, double low, double high, double fallback) {
         margin = [number doubleValue];
     if ([(number = [dictionary objectForKey:@"brightness"]) isKindOfClass:[NSNumber class]])
         brightness = [number doubleValue];
-    BOOL paged = settings.paged;
-    if ([(number = [dictionary objectForKey:@"paged"]) isKindOfClass:[NSNumber class]])
-        paged = [number boolValue];
     [settings setThemeIndex:theme
                   fontIndex:font
                    fontSize:size
                 lineSpacing:spacing
                      margin:margin
-                      paged:paged
                  brightness:brightness];
     if ([(number = [dictionary objectForKey:@"pageTurn"]) isKindOfClass:[NSNumber class]])
         settings.pageTurn = [number unsignedIntegerValue];
@@ -224,7 +216,6 @@ static double Clamped(double value, double low, double high, double fallback) {
                                      [NSNumber numberWithDouble:_fontSize], @"fontSize",
                                      [NSNumber numberWithDouble:_lineSpacing], @"lineSpacing",
                                      [NSNumber numberWithDouble:_margin], @"margin",
-                                     [NSNumber numberWithBool:_paged], @"paged",
                                      [NSNumber numberWithDouble:_brightness], @"brightness",
                                      [NSNumber numberWithUnsignedInteger:_pageTurn], @"pageTurn",
                                      nil];
@@ -238,9 +229,8 @@ static double Clamped(double value, double low, double high, double fallback) {
 }
 
 - (NSString *)layoutKey {
-    return [NSString stringWithFormat:@"t%luf%lus%gl%gm%gp%d", (unsigned long)_themeIndex,
-                                      (unsigned long)_fontIndex, _fontSize, _lineSpacing, _margin,
-                                      _paged ? 1 : 0];
+    return [NSString stringWithFormat:@"t%luf%lus%gl%gm%g", (unsigned long)_themeIndex,
+                                      (unsigned long)_fontIndex, _fontSize, _lineSpacing, _margin];
 }
 
 @end

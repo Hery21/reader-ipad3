@@ -24,7 +24,7 @@ Everything about *this machine and this iPad* that is not in the code. Written D
 - OpenSSH is installed from Cydia but port 22 stayed closed on this project's attempts. Not needed.
 - **Installing:** `./deploy.sh` = `build-ipa.sh` + `ideviceinstaller install Reader.ipa` over USB. No SSH, no network, no password.
 - **Files over USB:** `afcclient put/get/ls/rm/mkdir` reach `/var/mobile/Media/`. `afcclient --documents <bundle id>` (house_arrest) is **refused** for this fake-signed app. The sandboxed app can read and write `/var/mobile/Media/` (verified), so the book inbox is `/var/mobile/Media/451/Inbox/`. `deploy.sh --tests` also uses `/var/mobile/Media/451/run-tests` and `test-results.txt`.
-- **Installed apps of ours:** `dev.local.reader` (display name "451"). The old HelloPad and Spikes apps were uninstalled.
+- **Installed apps of ours:** `dev.local.reader` (display name "Vidya", formerly "451"). The old HelloPad and Spikes apps were uninstalled.
 
 ## Reading what the app does
 

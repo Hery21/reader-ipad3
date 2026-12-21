@@ -160,11 +160,6 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 @property (nonatomic) NSRange selection;
 @property (nonatomic) NSRange selectionStartWord;
 @property (nonatomic, strong) RDHighlight *menuHighlight;
-/// The colour the selection is drawn in while highlighting (nil: the usual blue).
-@property (nonatomic, strong) UIColor *selectionTint;
-/// Highlighter mode: one finger drags across text to highlight it, two fingers scroll.
-@property (nonatomic) BOOL highlighting;
-@property (nonatomic) NSUInteger highlighterColor;
 @property (nonatomic, strong) RDReaderBar *bar;
 /// The floating menu over a selection or highlight, and the colour a plain Highlight uses.
 @property (nonatomic, weak) RDSelectionMenu *menu;
@@ -172,10 +167,8 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 @property (nonatomic, strong) RDSelectionHandles *handles;
 @property (nonatomic, weak) RDSettingsPanel *panel; // the Aa card, while open
 @property (nonatomic) NSUInteger lastColor;
-@property (nonatomic, strong) UIButton *highlighterButton;
 @property (nonatomic, strong) UIButton *bookmarkButton;
 @property (nonatomic, strong) NSArray<UILabel *> *edgeHints; // "‹" and "›", shown briefly
-@property (nonatomic, strong) UIPanGestureRecognizer *highlighterPan;
 /// The PDF's table of contents, once read (nil until then).
 @property (nonatomic, copy) NSArray<RDEPUBTOCEntry *> *outline;
 @property (nonatomic, copy) NSArray *pageSizes; // [width, height] per page
@@ -300,12 +293,6 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     [self.view addSubview:self.pageLabel];
     [self setUpScrubber];
 
-    self.highlighterPan =
-        [[UIPanGestureRecognizer alloc] initWithTarget:self
-                                                action:@selector(handleHighlighterPan:)];
-    self.highlighterPan.enabled = NO;
-    self.highlighterPan.maximumNumberOfTouches = 1; // two fingers scroll
-    [self.scrollView addGestureRecognizer:self.highlighterPan];
     [self buildBar];
     [self setUpHandles];
 
@@ -1055,7 +1042,6 @@ static const NSInteger kPinTag = 452;
     markup.pageText = [self.texts objectForKey:@(page)];
     markup.highlights = [self.store highlightsInSpine:page];
     markup.selection = page == self.selectionPage ? self.selection : NSMakeRange(0, 0);
-    markup.selectionColor = page == self.selectionPage ? self.selectionTint : nil;
 }
 
 /// Reads a page's text in the background (after what is being drawn), once.
@@ -1079,11 +1065,10 @@ static const NSInteger kPinTag = 452;
 
 /// While words are being selected the page must not scroll or turn under the finger.
 - (void)setBrowsingEnabled:(BOOL)on {
-    // In highlighter mode scrolling stays on, with two fingers, so one finger can highlight.
-    self.scrollView.scrollEnabled = on || self.highlighting;
+    self.scrollView.scrollEnabled = on;
     RDPDFPageController *controller = [self shownPageController];
-    controller.zoomer.scrollEnabled = on || self.highlighting;
-    [self setPagerSwipes:on && !self.highlighting && controller.zoomer.zoomScale <= 1.01];
+    controller.zoomer.scrollEnabled = on;
+    [self setPagerSwipes:on && controller.zoomer.zoomScale <= 1.01];
 }
 
 - (void)beginSelectionOnPage:(NSUInteger)page index:(NSUInteger)index {
@@ -1140,7 +1125,6 @@ static const NSInteger kPinTag = 452;
     self.selectionPage = NSNotFound;
     self.selection = NSMakeRange(0, 0);
     self.menuHighlight = nil;
-    self.selectionTint = nil;
     [self.menu dismiss];
     [self.handles hide];
     if (page != NSNotFound)
@@ -1217,7 +1201,6 @@ static const NSInteger kPinTag = 452;
                         label:@"Contents"
                        target:self
                        action:@selector(showContents)];
-    // The Highlighter button is gone (long-press selects); its mode below is not reachable now.
     [self.bar addToolWithIcon:[RDLibraryIcons pages]
                         label:@"Pages"
                        target:self
@@ -1349,7 +1332,7 @@ static const NSInteger kPinTag = 452;
     });
 }
 
-// ---- contents and the highlighter ----
+// ---- contents ----
 
 - (void)showContents {
     if (self.outline) {
@@ -1393,115 +1376,6 @@ static const NSInteger kPinTag = 452;
     [contents useTheme:self.settings.theme];
     UINavigationController *navigation = RDThemedSheet(contents, self.settings.theme);
     [self presentViewController:navigation animated:YES completion:nil];
-}
-
-- (void)highlighterTapped:(UIButton *)button {
-    if (self.highlighting) {
-        [self stopHighlighting];
-        return;
-    }
-    UIAlertController *sheet =
-        [UIAlertController alertControllerWithTitle:@"Highlight in"
-                                            message:nil
-                                     preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
-    NSArray *names = @[ @"Yellow", @"Green", @"Blue", @"Pink", @"Orange" ];
-    for (NSUInteger i = 0; i < names.count; i++)
-        [sheet addAction:[UIAlertAction actionWithTitle:names[i]
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *action) {
-                                                    [weakSelf startHighlightingInColor:i];
-                                                }]];
-    sheet.popoverPresentationController.sourceView = button;
-    sheet.popoverPresentationController.sourceRect = button.bounds;
-    [self presentViewController:sheet animated:YES completion:nil];
-}
-
-/// One finger now highlights and two scroll; a long press (selection, pins) is off meanwhile.
-- (void)setHighlighterMode:(BOOL)on {
-    self.highlighting = on;
-    self.highlighterPan.enabled = on;
-    NSInteger touches = on ? 2 : 1;
-    self.scrollView.panGestureRecognizer.minimumNumberOfTouches = touches;
-    for (RDPDFPageController *controller in self.pageControllers.objectEnumerator)
-        controller.zoomer.panGestureRecognizer.minimumNumberOfTouches = touches;
-    NSMutableArray *recognizers = [self.scrollView.gestureRecognizers mutableCopy];
-    [recognizers addObjectsFromArray:self.pagerGestures];
-    for (UIGestureRecognizer *recognizer in recognizers)
-        if ([recognizer isKindOfClass:[UILongPressGestureRecognizer class]])
-            recognizer.enabled = !on;
-    [self setBrowsingEnabled:YES];
-}
-
-- (void)startHighlightingInColor:(NSUInteger)color {
-    [self clearSelection];
-    self.highlighterColor = color;
-    [self setHighlighterMode:YES];
-    // The button fills with the highlight colour, so the bar shows what colour is on.
-    [self.bar setTool:self.highlighterButton
-          activeColor:[[RDTextPageView highlightColor:color] colorWithAlphaComponent:1]];
-}
-
-- (void)stopHighlighting {
-    [self clearSelection];
-    [self setHighlighterMode:NO];
-    [self.bar setTool:self.highlighterButton activeColor:nil];
-}
-
-/// Dragging over text in highlighter mode: whole words from where the finger went down to where
-/// it is, saved as a highlight when it lifts.
-- (void)handleHighlighterPan:(UIPanGestureRecognizer *)pan {
-    switch (pan.state) {
-    case UIGestureRecognizerStateBegan:
-        [self highlighterBegan:pan];
-        break;
-    case UIGestureRecognizerStateChanged:
-        if (self.selectionPage != NSNotFound)
-            [self extendSelectionTo:[pan locationInView:[self markupOfPage:self.selectionPage]]];
-        break;
-    case UIGestureRecognizerStateEnded:
-        if (self.selectionPage != NSNotFound && [self trimmedSelection].length) {
-            [self addHighlightFromSelectionInColor:self.highlighterColor];
-            [self highlightsChanged];
-        } else {
-            [self clearSelection];
-        }
-        break;
-    default:
-        [self clearSelection];
-        break;
-    }
-}
-
-- (void)highlighterBegan:(UIPanGestureRecognizer *)pan {
-    NSUInteger page;
-    UIView *view;
-    if (self.pager) {
-        RDPDFPageController *controller = [self shownPageController];
-        if (!controller)
-            return;
-        page = controller.page;
-        view = controller.paper;
-    } else {
-        // Where the finger went down, not where the pan was recognised a little later.
-        CGPoint here = [pan locationInView:self.contentView];
-        CGPoint moved = [pan translationInView:self.contentView];
-        page = [self.layout pageAtY:here.y - moved.y];
-        view = self.pageViews[@(page)];
-    }
-    RDPDFMarkupView *markup = (RDPDFMarkupView *)[view viewWithTag:kMarkupTag];
-    RDPageText *text = [self.texts objectForKey:@(page)];
-    if (!markup || !text)
-        return;
-    CGPoint here = [pan locationInView:view], moved = [pan translationInView:view];
-    CGPoint onPage =
-        [markup pagePointFromViewPoint:CGPointMake(here.x - moved.x, here.y - moved.y)];
-    NSUInteger index = [text indexAtX:onPage.x y:onPage.y slop:4];
-    if (index == NSNotFound)
-        return;
-    [self clearSelection];
-    self.selectionTint = [RDTextPageView highlightColor:self.highlighterColor];
-    [self beginSelectionOnPage:page index:index];
 }
 
 - (void)copy:(id)sender {
@@ -1757,7 +1631,6 @@ static const NSInteger kPinTag = 452;
     [self.pending removeAllObjects];
     if (turn == RDPageTurnScroll) {
         self.scrollView.hidden = NO;
-        [self.scrollView addGestureRecognizer:self.highlighterPan]; // moves it from the pager
         self.layout = nil; // laid out again on the next layout pass
         [self layOutScrubber];
         [self.view setNeedsLayout];
@@ -1789,7 +1662,6 @@ static const NSInteger kPinTag = 452;
             recognizer.enabled = NO;
     for (UIGestureRecognizer *recognizer in self.pagerGestures)
         [self.pager.view addGestureRecognizer:recognizer];
-    [self.pager.view addGestureRecognizer:self.highlighterPan]; // moves it from the column
     self.currentPage = page;
     self.currentFraction = 0;
     [self layOutScrubber];
@@ -1815,7 +1687,6 @@ static const NSInteger kPinTag = 452;
     [controller.view layoutIfNeeded];
     RDReaderTheme *theme = self.settings.theme;
     [controller useBackdrop:theme.backdropRGB paper:theme.paperRGB ink:theme.inkRGB];
-    controller.zoomer.panGestureRecognizer.minimumNumberOfTouches = self.highlighting ? 2 : 1;
     controller.paper.frame = [RDPDFPageController fit:controller.pageSize in:self.view.bounds.size];
     UIImage *picture = [self.pictures objectForKey:@(page)];
     if (CGSizeEqualToSize(picture.size, controller.paper.bounds.size))

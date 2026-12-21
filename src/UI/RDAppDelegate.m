@@ -52,13 +52,6 @@ static NSString *RunDeviceTestsIfRequested(void) {
     RDLaunchLog(@"didFinishLaunching begins");
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.window.backgroundColor = [UIColor whiteColor];
-    // shortcut: the retired web reader kept page pictures here; delete them. Remove this line in a
-    // later version, once the iPad has run it.
-    [[NSFileManager defaultManager]
-        removeItemAtPath:[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask,
-                                                              YES)
-                                 .firstObject stringByAppendingPathComponent:@"Pages"]
-                   error:NULL];
 
 #ifdef RD_DEVICE_TESTS
     NSString *testReport = RunDeviceTestsIfRequested();

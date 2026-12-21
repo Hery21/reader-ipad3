@@ -224,7 +224,7 @@ static UIColor *HighlightColor(NSUInteger index) {
                                    }];
     }
     if (self.selection.length) {
-        [self.selectionColor ?: [UIColor colorWithRed:0.25 green:0.5 blue:1 alpha:0.3] setFill];
+        [[UIColor colorWithRed:0.25 green:0.5 blue:1 alpha:0.3] setFill];
         [self enumerateRectsForCharacterRange:self.selection
                                    usingBlock:^(CGRect box) {
                                        [[UIBezierPath bezierPathWithRoundedRect:box
