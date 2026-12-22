@@ -17,6 +17,18 @@ static inline UIEdgeInsets RDSafeInsets(void) {
 #endif
 }
 
+/// Status bar lettering for a page that is dark or light. (3 is "dark content", which the iPad's
+/// SDK does not name; a newer iOS's "default" would follow the system's theme, not ours.)
+static inline UIStatusBarStyle RDStatusStyle(BOOL darkPage) {
+    if (darkPage)
+        return UIStatusBarStyleLightContent;
+    return RDCompact() ? (UIStatusBarStyle)3 : UIStatusBarStyleDefault;
+}
+
+static inline BOOL RDDarkRGB(NSUInteger rgb) {
+    return 299 * (rgb >> 16 & 0xFF) + 587 * (rgb >> 8 & 0xFF) + 114 * (rgb & 0xFF) < 128000;
+}
+
 /// Stops a newer iOS adding the safe area to a scroll view whose offsets we work out ourselves.
 static inline void RDNoAutomaticInsets(UIScrollView *scroll) {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 110000

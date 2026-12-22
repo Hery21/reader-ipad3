@@ -230,7 +230,7 @@ static UILabel *Label(UIView *parent, UIFont *font) {
 // ---- layout ----
 
 - (CGFloat)layoutForWidth:(CGFloat)width {
-    CGFloat margin = RDCompact() ? 16 : kMargin;
+    CGFloat margin = RDCompact() ? 24 : kMargin;
     BOOL narrow = width < 600; // the card has no room for the facts, and a small ring
     CGFloat y = RDCompact() ? 12 : 24, right = width - margin;
     self.themeButton.frame = CGRectMake(right - kButton, y + 4, kButton, kButton);

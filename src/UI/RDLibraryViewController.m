@@ -18,7 +18,7 @@ static NSString *const kSortKey = @"RDLibrarySort";
 static NSString *const kFilterKey = @"RDLibraryFilter";
 static NSString *const kListKey = @"RDLibraryList";
 // Tighter on a phone (three covers across instead of two).
-#define kMargin (RDCompact() ? 16.0 : 40.0)
+#define kMargin (RDCompact() ? 24.0 : 40.0)
 #define kGap (RDCompact() ? 14.0 : 24.0)
 #define kMinCover (RDCompact() ? 100.0 : 140.0)
 
@@ -67,8 +67,13 @@ static NSString *const kListKey = @"RDLibraryList";
     return self;
 }
 
+// A phone keeps its clock and battery; the books scroll below them, not under them.
 - (BOOL)prefersStatusBarHidden {
-    return YES;
+    return !RDCompact();
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return RDStatusStyle([RDLibraryTheme current].dark);
 }
 
 /// Our own collection view class, which refuses UIKit's scrolling while the search is being typed.
@@ -79,7 +84,13 @@ static NSString *const kListKey = @"RDLibraryList";
     view.dataSource = self;
     view.delegate = self;
     self.collectionView = view;
-    self.view = view;
+    if (!RDCompact()) {
+        self.view = view;
+        return;
+    }
+    // viewDidLayoutSubviews puts the collection view under the status bar.
+    self.view = [[UIView alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    [self.view addSubview:view];
 }
 
 - (void)viewDidLoad {
@@ -208,6 +219,7 @@ static NSString *const kListKey = @"RDLibraryList";
     self.collectionView.indicatorStyle =
         theme.dark ? UIScrollViewIndicatorStyleWhite : UIScrollViewIndicatorStyleDefault;
     [self.collectionView reloadData];
+    [self setNeedsStatusBarAppearanceUpdate];
 }
 
 /// Switches theme with a wipe: the old page, kept as a picture, gets a hole that grows from the
@@ -412,6 +424,11 @@ static NSString *const kListKey = @"RDLibraryList";
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    if (RDCompact()) {
+        CGFloat top = RDSafeInsets().top;
+        self.collectionView.frame =
+            CGRectMake(0, top, self.view.bounds.size.width, self.view.bounds.size.height - top);
+    }
     CGFloat width = self.collectionView.bounds.size.width;
     if (width != self.lastWidth) { // first layout, or the iPad turned
         self.lastWidth = width;

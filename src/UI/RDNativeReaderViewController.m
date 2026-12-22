@@ -108,11 +108,16 @@ static const CGFloat kTurnZone = 0.2;
 
 /// The margin setting is in iPad points; a phone's page is less than half as wide.
 - (CGFloat)textMargin {
-    return RDCompact() ? floor(self.settings.margin * 0.4) : self.settings.margin;
+    return RDCompact() ? floor(self.settings.margin * 0.6) : self.settings.margin;
 }
 
+// On a phone the clock and battery come and go with the top bar.
 - (BOOL)prefersStatusBarHidden {
-    return YES;
+    return !(RDCompact() && self.bar.shown);
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return RDStatusStyle(RDDarkRGB(self.settings.theme.paperRGB));
 }
 
 // ---- opening the book ----
@@ -828,8 +833,8 @@ static const CGFloat kTurnZone = 0.2;
 - (void)buildBar {
     CGFloat width = self.view.bounds.size.width;
     self.bar =
-        [[RDReaderBar alloc] initWithFrame:CGRectMake(RDCompact() ? 8 : 24, RDSafeInsets().top + 6,
-                                                      width - (RDCompact() ? 16 : 48), 52)];
+        [[RDReaderBar alloc] initWithFrame:CGRectMake(RDCompact() ? 12 : 24, RDSafeInsets().top + 6,
+                                                      width - (RDCompact() ? 24 : 48), 52)];
     self.bar.title = self.book.title;
     [self.bar.backButton addTarget:self
                             action:@selector(closeBook)
@@ -867,6 +872,7 @@ static const CGFloat kTurnZone = 0.2;
 }
 
 - (void)colourBar {
+    [self setNeedsStatusBarAppearanceUpdate];
     RDReaderTheme *theme = self.settings.theme;
     UIColor *ink = [RDLibraryTheme colorFromHex:theme.inkRGB];
     [self.bar useInk:ink paper:[RDLibraryTheme colorFromHex:theme.paperRGB]];
@@ -889,6 +895,7 @@ static const CGFloat kTurnZone = 0.2;
 
 - (void)setBarShown:(BOOL)shown {
     [self.bar setShown:shown animated:YES];
+    [self setNeedsStatusBarAppearanceUpdate];
     if (!shown)
         return;
     // The tap zones at the two edges, made visible for a moment.

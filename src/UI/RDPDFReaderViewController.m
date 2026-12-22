@@ -237,8 +237,13 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+// On a phone the clock and battery come and go with the top bar.
 - (BOOL)prefersStatusBarHidden {
-    return YES;
+    return !(RDCompact() && self.bar.shown);
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return RDStatusStyle(RDDarkRGB(self.settings.theme.paperRGB));
 }
 
 - (void)viewDidLoad {
@@ -982,6 +987,7 @@ static const NSInteger kPinTag = 452;
     [self.navigationController setNavigationBarHidden:YES
                                              animated:animated]; // never the system bar
     [self.bar setShown:!hidden animated:animated];
+    [self setNeedsStatusBarAppearanceUpdate];
     if (!hidden && self.pager)
         [self flashEdgeHints];
     self.pageLabel.hidden = !hidden;
@@ -1192,8 +1198,8 @@ static const NSInteger kPinTag = 452;
 - (void)buildBar {
     CGFloat width = self.view.bounds.size.width;
     self.bar =
-        [[RDReaderBar alloc] initWithFrame:CGRectMake(RDCompact() ? 8 : 24, RDSafeInsets().top + 6,
-                                                      width - (RDCompact() ? 16 : 48), 52)];
+        [[RDReaderBar alloc] initWithFrame:CGRectMake(RDCompact() ? 12 : 24, RDSafeInsets().top + 6,
+                                                      width - (RDCompact() ? 24 : 48), 52)];
     self.bar.title = self.book.title;
     [self.bar.backButton addTarget:self
                             action:@selector(closeBook)
@@ -1235,6 +1241,7 @@ static const NSInteger kPinTag = 452;
 }
 
 - (void)colourBar {
+    [self setNeedsStatusBarAppearanceUpdate];
     RDReaderTheme *theme = self.settings.theme;
     UIColor *ink = ColorFromRGB(theme.inkRGB);
     [self.bar useInk:ink paper:ColorFromRGB(theme.paperRGB)];
