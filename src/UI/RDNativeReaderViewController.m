@@ -108,7 +108,11 @@ static const CGFloat kTurnZone = 0.2;
 
 /// The margin setting is in iPad points; a phone's page is less than half as wide.
 - (CGFloat)textMargin {
-    return RDCompact() ? floor(self.settings.margin * 0.6) : self.settings.margin;
+    if (!RDCompact())
+        return self.settings.margin;
+    // Sideways, the notch's side is added on both, so the column stays centred.
+    UIEdgeInsets safe = RDSafeInsets();
+    return floor(self.settings.margin * 0.6) + MAX(safe.left, safe.right);
 }
 
 // On a phone the clock and battery come and go with the top bar.
@@ -212,13 +216,14 @@ static const CGFloat kTurnZone = 0.2;
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self layOutBar];
     // The first time the size is known: show the saved place.
     if (self.opened && !self.currentPage)
         [self showAnchorAnimated:NO];
     CGFloat width = self.view.bounds.size.width, height = self.view.bounds.size.height;
     UILabel *left = self.edgeHints.firstObject, *right = self.edgeHints.lastObject;
-    left.frame = CGRectMake(4, height / 2 - 40, 36, 80);
-    right.frame = CGRectMake(width - 40, height / 2 - 40, 36, 80);
+    left.frame = CGRectMake(4 + RDSafeInsets().left, height / 2 - 40, 36, 80);
+    right.frame = CGRectMake(width - 40 - RDSafeInsets().right, height / 2 - 40, 36, 80);
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -830,11 +835,19 @@ static const CGFloat kTurnZone = 0.2;
 
 // ---- the top bar ----
 
+/// Across the top, clear of the notch whichever way the phone is held.
+- (void)layOutBar {
+    UIEdgeInsets safe = RDSafeInsets();
+    CGFloat side = RDCompact() ? 12 : 24;
+    CGFloat width = self.view.bounds.size.width - safe.left - safe.right - 2 * side;
+    // bounds and centre, not frame: a hidden bar is moved by its transform.
+    self.bar.bounds = CGRectMake(0, 0, width, 52);
+    self.bar.center = CGPointMake(safe.left + side + width / 2, safe.top + 6 + 26);
+}
+
 - (void)buildBar {
-    CGFloat width = self.view.bounds.size.width;
-    self.bar =
-        [[RDReaderBar alloc] initWithFrame:CGRectMake(RDCompact() ? 12 : 24, RDSafeInsets().top + 6,
-                                                      width - (RDCompact() ? 24 : 48), 52)];
+    self.bar = [[RDReaderBar alloc] initWithFrame:CGRectZero];
+    [self layOutBar];
     self.bar.title = self.book.title;
     [self.bar.backButton addTarget:self
                             action:@selector(closeBook)

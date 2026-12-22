@@ -342,22 +342,30 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self layOutBar];
     if (!self.opened)
         return;
     CGFloat width = self.view.bounds.size.width;
+    UIEdgeInsets safe = RDSafeInsets();
+    safe.bottom = 0;
+    // The column starts below the status bar and clear of the notch (nothing changes on an iPad).
+    if (RDCompact())
+        self.scrollView.frame = UIEdgeInsetsInsetRect(self.view.bounds, safe);
     if (self.pager) {
         if (self.pager.viewControllers.count == 0)
             [self showPagedPage:self.currentPage];
-    } else if (!self.layout || self.contentView.bounds.size.width != width) {
-        [self layOutForWidth:width];
+    } else if (!self.layout ||
+               self.contentView.bounds.size.width != self.scrollView.bounds.size.width) {
+        [self layOutForWidth:self.scrollView.bounds.size.width];
     }
-    self.ribbonView.frame = CGRectMake(width - 72, 0, 40, 60);
+    self.ribbonView.frame = CGRectMake(width - 72 - safe.right, safe.top, 40, 60);
     self.pageLabel.frame = CGRectMake(
         (width - 120) / 2, self.view.bounds.size.height - 34 - RDSafeInsets().bottom, 120, 22);
     [self layOutScrubber];
     UILabel *left = self.edgeHints.firstObject, *right = self.edgeHints.lastObject;
-    left.frame = CGRectMake(4, self.view.bounds.size.height / 2 - 40, 36, 80);
-    right.frame = CGRectMake(width - 40, self.view.bounds.size.height / 2 - 40, 36, 80);
+    left.frame = CGRectMake(4 + safe.left, self.view.bounds.size.height / 2 - 40, 36, 80);
+    right.frame =
+        CGRectMake(width - 40 - safe.right, self.view.bounds.size.height / 2 - 40, 36, 80);
 }
 
 - (void)showProblem:(NSString *)problem {
@@ -1195,11 +1203,19 @@ static const NSInteger kPinTag = 452;
 
 // ---- the top bar ----
 
+/// Across the top, clear of the notch whichever way the phone is held.
+- (void)layOutBar {
+    UIEdgeInsets safe = RDSafeInsets();
+    CGFloat side = RDCompact() ? 12 : 24;
+    CGFloat width = self.view.bounds.size.width - safe.left - safe.right - 2 * side;
+    // bounds and centre, not frame: a hidden bar is moved by its transform.
+    self.bar.bounds = CGRectMake(0, 0, width, 52);
+    self.bar.center = CGPointMake(safe.left + side + width / 2, safe.top + 6 + 26);
+}
+
 - (void)buildBar {
-    CGFloat width = self.view.bounds.size.width;
-    self.bar =
-        [[RDReaderBar alloc] initWithFrame:CGRectMake(RDCompact() ? 12 : 24, RDSafeInsets().top + 6,
-                                                      width - (RDCompact() ? 24 : 48), 52)];
+    self.bar = [[RDReaderBar alloc] initWithFrame:CGRectZero];
+    [self layOutBar];
     self.bar.title = self.book.title;
     [self.bar.backButton addTarget:self
                             action:@selector(closeBook)
@@ -1303,9 +1319,11 @@ static const NSInteger kPinTag = 452;
 - (void)layOutScrubber {
     CGFloat width = self.view.bounds.size.width, height = self.view.bounds.size.height;
     self.scrubber.vertical = !self.pager;
-    self.scrubber.frame = self.pager
-                              ? CGRectMake(40, height - 50 - RDSafeInsets().bottom, width - 80, 32)
-                              : CGRectMake(width - 38, 110, 32, MAX(160, height - 110 - 90));
+    self.scrubber.frame =
+        self.pager
+            ? CGRectMake(40 + RDSafeInsets().left, height - 50 - RDSafeInsets().bottom,
+                         width - 80 - RDSafeInsets().left - RDSafeInsets().right, 32)
+            : CGRectMake(width - 38 - RDSafeInsets().right, 110, 32, MAX(160, height - 110 - 90));
 }
 
 - (void)colourScrubber {

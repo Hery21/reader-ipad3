@@ -39,7 +39,9 @@ static UILabel *Label(UIView *parent, UIFont *font) {
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        _greetingLabel = Label(self, [UIFont fontWithName:@"Georgia-Bold" size:32]);
+        _greetingLabel = Label(self, [UIFont fontWithName:@"Georgia-Bold"
+                                                     size:RDCompact() ? 26 : 32]);
+        _greetingLabel.adjustsFontSizeToFitWidth = YES; // never into the buttons
         _searchField = [[UITextField alloc] init];
         _searchField.font = [UIFont systemFontOfSize:16];
         _searchField.layer.cornerRadius = 22;
@@ -49,7 +51,7 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         _searchField.autocapitalizationType = UITextAutocapitalizationTypeNone;
         UIImageView *magnifier = [[UIImageView alloc] initWithImage:[RDLibraryIcons search]];
         magnifier.contentMode = UIViewContentModeCenter;
-        magnifier.frame = CGRectMake(0, 0, 44, 44);
+        magnifier.frame = CGRectMake(0, 0, RDCompact() ? 54 : 44, 44); // clear of the round end
         _searchField.leftView = magnifier;
         _searchField.leftViewMode = UITextFieldViewModeAlways;
         [self addSubview:_searchField];
@@ -240,7 +242,9 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         CGRectMake(CGRectGetMinX(self.filterButton.frame) - 8 - kButton, y + 4, kButton, kButton);
     CGSize greeting = [self.greetingLabel sizeThatFits:CGSizeMake(width, 60)];
     self.greetingLabel.frame =
-        CGRectMake(margin, y + (52 - greeting.height) / 2, greeting.width, greeting.height);
+        CGRectMake(margin, y + (52 - greeting.height) / 2,
+                   MIN(greeting.width, CGRectGetMinX(self.viewModeButton.frame) - 12 - margin),
+                   greeting.height);
     CGFloat searchX = CGRectGetMaxX(self.greetingLabel.frame) + 24;
     CGFloat searchWidth = CGRectGetMinX(self.viewModeButton.frame) - 16 - searchX;
     if (searchWidth >= 240) {

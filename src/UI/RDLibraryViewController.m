@@ -425,9 +425,10 @@ static NSString *const kListKey = @"RDLibraryList";
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     if (RDCompact()) {
-        CGFloat top = RDSafeInsets().top;
-        self.collectionView.frame =
-            CGRectMake(0, top, self.view.bounds.size.width, self.view.bounds.size.height - top);
+        // Clear of the status bar, and of the notch when held sideways.
+        UIEdgeInsets safe = RDSafeInsets();
+        safe.bottom = 0; // the books may run under the home bar
+        self.collectionView.frame = UIEdgeInsetsInsetRect(self.view.bounds, safe);
     }
     CGFloat width = self.collectionView.bounds.size.width;
     if (width != self.lastWidth) { // first layout, or the iPad turned
