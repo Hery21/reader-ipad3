@@ -9,3 +9,4 @@ samples/
 
 # MuPDF: downloaded and built by tools/build-mupdf.sh
 /third_party/
+build-phone/

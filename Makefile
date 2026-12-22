@@ -1,5 +1,16 @@
+# `make PHONE=1` builds the 64-bit iPhone version (iOS 16.5 SDK, arm64); the default is the iPad 3.
+ifeq ($(PHONE),1)
+TARGET := iphone:clang:16.5:14.0
+ARCHS := arm64
+MUPDF := third_party/mupdf-arm64
+PHONE_CFLAGS := -Wno-deprecated-declarations
+RESOURCES := build-phone/Resources
+else
 TARGET := iphone:clang:9.3:9.0
 ARCHS := armv7
+MUPDF := third_party/mupdf
+RESOURCES := Resources
+endif
 
 include $(THEOS)/makefiles/common.mk
 
@@ -7,11 +18,11 @@ APPLICATION_NAME = Reader
 Reader_FILES = $(wildcard src/UI/*.m src/Core/*.m)
 Reader_FRAMEWORKS = UIKit ImageIO
 Reader_LIBRARIES = z
-Reader_RESOURCE_DIRS = Resources
-Reader_CFLAGS = -fobjc-arc -Isrc/Core -isystem third_party/mupdf/include -Wall -Werror
+Reader_RESOURCE_DIRS = $(RESOURCES)
+Reader_CFLAGS = -fobjc-arc $(PHONE_CFLAGS) -Isrc/Core -isystem $(MUPDF)/include -Wall -Werror
 # PDF pages and text: MuPDF, built by tools/build-mupdf.sh (libc++ because one of its files is C++).
-Reader_LDFLAGS = -Lthird_party/mupdf/lib -lmupdf -lmupdf-third -lc++
-ifeq ($(wildcard third_party/mupdf/lib/libmupdf.a),)
+Reader_LDFLAGS = -L$(MUPDF)/lib -lmupdf -lmupdf-third -lc++
+ifeq ($(wildcard $(MUPDF)/lib/libmupdf.a),)
 $(error MuPDF is not built: run tools/build-mupdf.sh first)
 endif
 # `make DEVICE_TESTS=1` also builds the Core tests into the app so they can run on the iPad (see docs/plan.md).

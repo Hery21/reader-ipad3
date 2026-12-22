@@ -11,8 +11,13 @@ cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 THEOS="${THEOS:-$HOME/theos}"
 T="$THEOS/toolchain/linux/iphone/bin"
-SDK="$THEOS/sdks/iPhoneOS9.3.sdk"
-[ -x "$T/clang" ] && [ -d "$SDK" ] || { echo "Theos toolchain or iPhoneOS9.3 SDK not found under $THEOS" >&2; exit 1; }
+# ARCH=armv7 (default): the iPad 3, iOS 9.3 SDK, into third_party/mupdf.
+# ARCH=arm64: a 64-bit iPhone, iOS 16.5 SDK, into third_party/mupdf-arm64.
+ARCH="${ARCH:-armv7}"
+if [ "$ARCH" = arm64 ]; then SDKNAME=iPhoneOS16.5; MIN=14.0; DEST=mupdf-arm64
+else SDKNAME=iPhoneOS9.3; MIN=9.0; DEST=mupdf; fi
+SDK="$THEOS/sdks/$SDKNAME.sdk"
+[ -x "$T/clang" ] && [ -d "$SDK" ] || { echo "Theos toolchain or $SDKNAME SDK not found under $THEOS" >&2; exit 1; }
 
 WORK="$ROOT/third_party/mupdf-src"
 mkdir -p "$ROOT/third_party"
@@ -27,21 +32,21 @@ if [ ! -f "$WORK/Makefile" ]; then
 fi
 
 cd "$WORK"
-FLAGS="-target armv7-apple-ios9.0 -arch armv7 -isysroot $SDK -miphoneos-version-min=9.0"
+FLAGS="-target $ARCH-apple-ios$MIN -arch $ARCH -isysroot $SDK -miphoneos-version-min=$MIN"
 # Only PDF is wanted: no other formats, no JavaScript, no ICC, and no huge CJK fallback fonts.
 FEATURES="-DFZ_ENABLE_XPS=0 -DFZ_ENABLE_SVG=0 -DFZ_ENABLE_CBZ=0 -DFZ_ENABLE_IMG=0 -DFZ_ENABLE_HTML=0 \
 -DFZ_ENABLE_EPUB=0 -DFZ_ENABLE_FB2=0 -DFZ_ENABLE_MOBI=0 -DFZ_ENABLE_OFFICE=0 -DFZ_ENABLE_TXT=0 \
 -DFZ_ENABLE_JS=0 -DFZ_ENABLE_ICC=0 -DFZ_ENABLE_OCR_OUTPUT=0 -DFZ_ENABLE_DOCX_OUTPUT=0 \
 -DFZ_ENABLE_ODT_OUTPUT=0 -DFZ_ENABLE_HTML_ENGINE=0 -DTOFU -DTOFU_CJK -DTOFU_CJK_EXT -DTOFU_CJK_LANG"
 # llvm-ar writes no Mach-O symbol table, so the toolchain's ranlib is run afterwards.
-make -j"$(nproc)" OS=ios build=small OUT=build/ios-armv7 \
+make -j"$(nproc)" OS=ios build=small OUT=build/ios-$ARCH \
     CC="$T/clang" CXX="$T/clang++" AR="$T/llvm-ar" LD="$T/ld" RANLIB="$T/ranlib" \
     XCFLAGS="$FLAGS $FEATURES" \
     HAVE_X11=no HAVE_GLUT=no HAVE_CURL=no HAVE_LIBCRYPTO=no USE_SYSTEM_LIBS=no libs
-"$T/ranlib" build/ios-armv7/libmupdf.a build/ios-armv7/libmupdf-third.a 2>/dev/null
+"$T/ranlib" build/ios-$ARCH/libmupdf.a build/ios-$ARCH/libmupdf-third.a 2>/dev/null
 
-rm -rf "$ROOT/third_party/mupdf"
-mkdir -p "$ROOT/third_party/mupdf/lib"
-cp -R include "$ROOT/third_party/mupdf/include"
-cp build/ios-armv7/libmupdf.a build/ios-armv7/libmupdf-third.a "$ROOT/third_party/mupdf/lib/"
-echo "OK: $ROOT/third_party/mupdf"
+rm -rf "$ROOT/third_party/$DEST"
+mkdir -p "$ROOT/third_party/$DEST/lib"
+cp -R include "$ROOT/third_party/$DEST/include"
+cp build/ios-$ARCH/libmupdf.a build/ios-$ARCH/libmupdf-third.a "$ROOT/third_party/$DEST/lib/"
+echo "OK: $ROOT/third_party/$DEST"

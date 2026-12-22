@@ -17,6 +17,7 @@ M0-M6 are built (211 host tests): a **native EPUB reader** modelled on KyBook (`
 
 - `make check` — format check + Core tests (host, ObjC/GNUstep) + device build. **Run before every commit.** `make test`, `make test-core`, `make format`.
 - `./deploy.sh` — build and install on the USB-connected iPad (it must be jailbroken: re-run **Carbon** after every reboot). `./deploy.sh --tests` also runs the Core tests on the iPad (open the app once).
+- iPhone (64-bit, experimental): `ARCH=arm64 tools/build-mupdf.sh` once, then `tools/build-phone.sh --install` (signs with xtool; free Apple ID, so it expires after 7 days). xtool is for the iPhone only.
 - Books: `./push-book.sh book.epub ...` copies them to `/var/mobile/Media/451/Inbox/` over USB; the app imports them when it opens or comes back. "Open in..." from other apps also works (`application:openURL:options:`).
 - Read the app on the device: `idevicesyslog --syslog-relay -m 'RD '` (replays recent history); crashes: `idevicecrashreport -e -k <dir>`. Details in `docs/environment.md`.
 - Mutation check a guard: `python3 -I tools/mutate.py <file> "<label>" "<old text>" "<new text>"`.
