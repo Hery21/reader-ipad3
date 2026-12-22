@@ -18,6 +18,7 @@ d['CFBundleIdentifier'] = 'dev.hery21.vidya'
 d['UIDeviceFamily'] = [1, 2]
 d['UIRequiredDeviceCapabilities'] = ['arm64']
 d['MinimumOSVersion'] = '14.0'
+d['UIFileSharingEnabled'] = True   # so push-book.sh --phone can reach Documents
 d['UILaunchScreen'] = {}          # without it iOS runs the app letterboxed
 d['UISupportedInterfaceOrientations'] = ['UIInterfaceOrientationPortrait',
     'UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight']

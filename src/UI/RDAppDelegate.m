@@ -2,10 +2,18 @@
 #import "RDInbox.h"
 #import "RDLaunchLog.h"
 #import "RDLibraryViewController.h"
+#import "RDScreen.h"
 
 // Books are dropped here over USB (afcclient put) and imported when the app starts or comes to the
 // front.
-static NSString *const kInboxPath = @"/var/mobile/Media/451/Inbox";
+// A phone's sandbox cannot see that folder: there it is Documents/Import (file sharing is on).
+static NSString *InboxPath(void) {
+    if (!RDCompact())
+        return @"/var/mobile/Media/451/Inbox";
+    NSString *documents =
+        NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    return [documents stringByAppendingPathComponent:@"Import"];
+}
 
 #ifdef RD_DEVICE_TESTS
 #import "RDTest.h"
@@ -66,7 +74,7 @@ static NSString *RunDeviceTestsIfRequested(void) {
         NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     NSString *caches =
         NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
-    [[NSFileManager defaultManager] createDirectoryAtPath:kInboxPath
+    [[NSFileManager defaultManager] createDirectoryAtPath:InboxPath()
                               withIntermediateDirectories:YES
                                                attributes:nil
                                                     error:NULL];
@@ -99,7 +107,7 @@ static NSString *RunDeviceTestsIfRequested(void) {
 
 - (NSUInteger)importInbox {
     NSUInteger added = 0;
-    for (RDInboxResult *result in [RDInbox importFolderAtPath:kInboxPath
+    for (RDInboxResult *result in [RDInbox importFolderAtPath:InboxPath()
                                                   intoLibrary:self.library]) {
         NSLog(@"RD inbox %@: %@", result.fileName,
               result.book ? (result.isNew ? @"added" : @"already in the library")
