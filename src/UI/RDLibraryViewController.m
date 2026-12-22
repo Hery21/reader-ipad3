@@ -11,12 +11,16 @@
 #import "RDLibraryTheme.h"
 #import "RDNativeReaderViewController.h"
 #import "RDPDFReaderViewController.h"
+#import "RDScreen.h"
 #import "RDSquashButton.h"
 
 static NSString *const kSortKey = @"RDLibrarySort";
 static NSString *const kFilterKey = @"RDLibraryFilter";
 static NSString *const kListKey = @"RDLibraryList";
-static const CGFloat kMargin = 40, kGap = 24, kMinCover = 140;
+// Tighter on a phone (three covers across instead of two).
+#define kMargin (RDCompact() ? 16.0 : 40.0)
+#define kGap (RDCompact() ? 14.0 : 24.0)
+#define kMinCover (RDCompact() ? 100.0 : 140.0)
 
 @interface RDLibraryViewController () <UIGestureRecognizerDelegate,
                                        UICollectionViewDelegateFlowLayout, UITextFieldDelegate>

@@ -1,6 +1,7 @@
 #import "RDLibraryHeaderView.h"
 #import "RDLibraryIcons.h"
 #import "RDProgressRingView.h"
+#import "RDScreen.h"
 #import "RDSquashButton.h"
 
 static const CGFloat kMargin = 40, kButton = 44, kCardHeight = 170;
@@ -229,7 +230,9 @@ static UILabel *Label(UIView *parent, UIFont *font) {
 // ---- layout ----
 
 - (CGFloat)layoutForWidth:(CGFloat)width {
-    CGFloat y = 24, right = width - kMargin;
+    CGFloat margin = RDCompact() ? 16 : kMargin;
+    BOOL narrow = width < 600; // the card has no room for the facts, and a small ring
+    CGFloat y = RDCompact() ? 12 : 24, right = width - margin;
     self.themeButton.frame = CGRectMake(right - kButton, y + 4, kButton, kButton);
     self.filterButton.frame =
         CGRectMake(CGRectGetMinX(self.themeButton.frame) - 8 - kButton, y + 4, kButton, kButton);
@@ -237,7 +240,7 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         CGRectMake(CGRectGetMinX(self.filterButton.frame) - 8 - kButton, y + 4, kButton, kButton);
     CGSize greeting = [self.greetingLabel sizeThatFits:CGSizeMake(width, 60)];
     self.greetingLabel.frame =
-        CGRectMake(kMargin, y + (52 - greeting.height) / 2, greeting.width, greeting.height);
+        CGRectMake(margin, y + (52 - greeting.height) / 2, greeting.width, greeting.height);
     CGFloat searchX = CGRectGetMaxX(self.greetingLabel.frame) + 24;
     CGFloat searchWidth = CGRectGetMinX(self.viewModeButton.frame) - 16 - searchX;
     if (searchWidth >= 240) {
@@ -245,34 +248,37 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         y += 52;
     } else { // not enough room beside the greeting: the search gets a line of its own
         y += 52 + 8;
-        self.searchField.frame = CGRectMake(kMargin, y, width - 2 * kMargin, kButton);
+        self.searchField.frame = CGRectMake(margin, y, width - 2 * margin, kButton);
         y += kButton;
     }
     y += 20;
 
     if (self.featuredBook) {
-        CGFloat cardWidth = width - 2 * kMargin;
-        self.featuredCard.frame = CGRectMake(kMargin, y, cardWidth, kCardHeight);
+        CGFloat cardWidth = width - 2 * margin;
+        self.featuredCard.frame = CGRectMake(margin, y, cardWidth, kCardHeight);
         self.featuredCoverView.frame = CGRectMake(10, 10, 100, 150);
         self.coverMask.frame = self.featuredCoverView.bounds;
-        CGFloat ring = 96, ringX = cardWidth - 16 - ring, textX = 134, textWidth = 250;
-        self.ring.frame = CGRectMake(ringX, (kCardHeight - ring) / 2, ring, ring);
+        CGFloat ring = narrow ? 52 : 96, ringX = cardWidth - (narrow ? 10 : 16) - ring, textX = 134;
+        CGFloat textWidth = narrow ? cardWidth - textX - 12 : 250;
+        self.ring.frame = CGRectMake(
+            ringX, narrow ? kCardHeight - 10 - ring : (kCardHeight - ring) / 2, ring, ring);
         CGFloat titleHeight = [self.titleLabel sizeThatFits:CGSizeMake(textWidth, 70)].height;
         self.titleLabel.frame = CGRectMake(textX, 14, textWidth, MIN(titleHeight, 58));
         CGFloat next = CGRectGetMaxY(self.titleLabel.frame) + 2;
         self.authorLabel.frame = CGRectMake(textX, next, textWidth, 20);
         self.placeLabel.frame = CGRectMake(textX, next + 20, textWidth, 18);
-        self.continueButton.frame = CGRectMake(textX, kCardHeight - 10 - kButton, 170, kButton);
+        self.continueButton.frame = CGRectMake(textX, kCardHeight - 10 - kButton,
+                                               narrow ? MIN(170, ringX - 8 - textX) : 170, kButton);
         // The facts sit between the title and the ring, if there is room for them.
         CGFloat statsX = textX + textWidth + 24, statsWidth = ringX - 20 - statsX;
-        BOOL room = statsWidth >= 130;
+        BOOL room = !narrow && statsWidth >= 130;
         CGFloat lineY = 16;
         for (UILabel *line in self.statLabels) {
             line.hidden = !room || !line.text.length;
             line.frame = CGRectMake(statsX, lineY, statsWidth, 20);
             lineY += line.hidden ? 0 : 22;
         }
-        BOOL quote = statsWidth >= 220 && self.quoteLabel.text.length;
+        BOOL quote = !narrow && statsWidth >= 220 && self.quoteLabel.text.length;
         self.quoteLabel.hidden = self.quoteBar.hidden = !quote;
         CGFloat quoteTop = MAX(lineY + 6, 104);
         self.quoteBar.frame = CGRectMake(statsX, quoteTop, 3, kCardHeight - 12 - quoteTop);
@@ -281,7 +287,7 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         y += kCardHeight + 24;
     }
     CGSize heading = [self.headingLabel sizeThatFits:CGSizeMake(width, 40)];
-    self.headingLabel.frame = CGRectMake(kMargin, y, heading.width, 32);
+    self.headingLabel.frame = CGRectMake(margin, y, heading.width, 32);
     CGSize count = [self.countLabel sizeThatFits:CGSizeMake(width, 30)];
     self.countLabel.frame =
         CGRectMake(CGRectGetMaxX(self.headingLabel.frame) + 12, y + 8, count.width, count.height);

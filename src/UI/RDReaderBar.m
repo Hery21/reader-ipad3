@@ -1,8 +1,11 @@
 #import "RDReaderBar.h"
 #import "RDLibraryIcons.h"
+#import "RDScreen.h"
 #import "RDSquashButton.h"
 
-static const CGFloat kButton = 40, kGap = 8, kEdge = 10;
+static const CGFloat kEdge = 10;
+#define kButton (RDCompact() ? 36.0 : 40.0)
+#define kGap (RDCompact() ? 4.0 : 8.0)
 
 @interface RDReaderBar ()
 @property (nonatomic, strong) UILabel *titleLabel, *subtitleLabel;
@@ -24,10 +27,13 @@ static const CGFloat kButton = 40, kGap = 8, kEdge = 10;
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         _backButton = [[RDSquashButton alloc] initWithFrame:CGRectZero];
         [_backButton setImage:[RDLibraryIcons back] forState:UIControlStateNormal];
-        [_backButton setTitle:@"Library" forState:UIControlStateNormal];
+        [_backButton setTitle:RDCompact() ? nil : @"Library" forState:UIControlStateNormal];
+        _backButton.accessibilityLabel = @"Library";
         _backButton.titleLabel.font = [UIFont systemFontOfSize:16];
-        _backButton.imageEdgeInsets = UIEdgeInsetsMake(0, -4, 0, 4);
-        _backButton.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 18);
+        if (!RDCompact()) {
+            _backButton.imageEdgeInsets = UIEdgeInsetsMake(0, -4, 0, 4);
+            _backButton.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 18);
+        }
         _backButton.layer.cornerRadius = kButton / 2;
         _backButton.layer.borderWidth = 1;
         [self addSubview:_backButton];
@@ -119,7 +125,7 @@ static const CGFloat kButton = 40, kGap = 8, kEdge = 10;
         right -= kButton + kGap;
     }
     [self.backButton sizeToFit];
-    CGFloat backWidth = MAX(96, self.backButton.bounds.size.width);
+    CGFloat backWidth = RDCompact() ? kButton : MAX(96, self.backButton.bounds.size.width);
     self.backButton.frame = CGRectMake(kEdge, middle - kButton / 2, backWidth, kButton);
     CGFloat left = CGRectGetMaxX(self.backButton.frame) + 16, span = right + kGap - 16 - left;
     // Centred in the space between the back button and the tools, so a long title gets all of it.

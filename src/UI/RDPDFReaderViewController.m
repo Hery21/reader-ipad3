@@ -15,6 +15,7 @@
 #import "RDPageScrubber.h"
 #import "RDReaderBar.h"
 #import "RDReaderSettings.h"
+#import "RDScreen.h"
 #import "RDSelectionHandles.h"
 #import "RDSelectionMenu.h"
 #import "RDSettingsPanel.h"
@@ -65,6 +66,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
 - (void)loadView {
     self.view = [[UIView alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.zoomer = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    RDNoAutomaticInsets(self.zoomer);
     self.zoomer.autoresizingMask =
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.zoomer.minimumZoomScale = 1;
@@ -263,6 +265,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     self.pageSizes = sizes;
 
     self.scrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    RDNoAutomaticInsets(self.scrollView);
     self.scrollView.autoresizingMask =
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.scrollView.delegate = self;
@@ -344,8 +347,8 @@ static UIColor *ColorFromRGB(unsigned rgb) {
         [self layOutForWidth:width];
     }
     self.ribbonView.frame = CGRectMake(width - 72, 0, 40, 60);
-    self.pageLabel.frame =
-        CGRectMake((width - 120) / 2, self.view.bounds.size.height - 34, 120, 22);
+    self.pageLabel.frame = CGRectMake(
+        (width - 120) / 2, self.view.bounds.size.height - 34 - RDSafeInsets().bottom, 120, 22);
     [self layOutScrubber];
     UILabel *left = self.edgeHints.firstObject, *right = self.edgeHints.lastObject;
     left.frame = CGRectMake(4, self.view.bounds.size.height / 2 - 40, 36, 80);
@@ -1188,7 +1191,9 @@ static const NSInteger kPinTag = 452;
 
 - (void)buildBar {
     CGFloat width = self.view.bounds.size.width;
-    self.bar = [[RDReaderBar alloc] initWithFrame:CGRectMake(24, 6, width - 48, 52)];
+    self.bar =
+        [[RDReaderBar alloc] initWithFrame:CGRectMake(RDCompact() ? 8 : 24, RDSafeInsets().top + 6,
+                                                      width - (RDCompact() ? 16 : 48), 52)];
     self.bar.title = self.book.title;
     [self.bar.backButton addTarget:self
                             action:@selector(closeBook)
@@ -1291,8 +1296,9 @@ static const NSInteger kPinTag = 452;
 - (void)layOutScrubber {
     CGFloat width = self.view.bounds.size.width, height = self.view.bounds.size.height;
     self.scrubber.vertical = !self.pager;
-    self.scrubber.frame = self.pager ? CGRectMake(40, height - 50, width - 80, 32)
-                                     : CGRectMake(width - 38, 110, 32, MAX(160, height - 110 - 90));
+    self.scrubber.frame = self.pager
+                              ? CGRectMake(40, height - 50 - RDSafeInsets().bottom, width - 80, 32)
+                              : CGRectMake(width - 38, 110, 32, MAX(160, height - 110 - 90));
 }
 
 - (void)colourScrubber {

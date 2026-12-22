@@ -32,7 +32,10 @@ rm -rf Payload Vidya-phone.ipa && mkdir Payload && cp -R "$app" Payload/ && zip 
 make clean >/dev/null   # leave no arm64 objects behind for the iPad build
 echo "OK: $(pwd)/Vidya-phone.ipa"
 if [ "${1:-}" = "--install" ]; then
-    udid=$(idevice_id -l | while read -r u; do [ "$(ideviceinfo -u "$u" -k CPUArchitecture)" = arm64e ] || [ "$(ideviceinfo -u "$u" -k CPUArchitecture)" = arm64 ] && echo "$u"; done | head -1)
+    udid=""
+    for u in $(idevice_id -l); do
+        case "$(ideviceinfo -u "$u" -k CPUArchitecture)" in arm64*) udid=$u ;; esac
+    done
     [ -n "$udid" ] || { echo "no 64-bit device on USB" >&2; exit 1; }
     xtool install --udid "$udid" Vidya-phone.ipa
 fi

@@ -13,6 +13,7 @@
 #import "RDPageOverlap.h"
 #import "RDReaderBar.h"
 #import "RDReaderSettings.h"
+#import "RDScreen.h"
 #import "RDScrollStrip.h"
 #import "RDSelectionHandles.h"
 #import "RDSelectionMenu.h"
@@ -23,7 +24,9 @@
 #import <QuartzCore/QuartzCore.h>
 
 static NSString *const kSettingsKey = @"RDReaderSettings";
-static const CGFloat kTopMargin = 64, kBottomMargin = 48;
+// The text starts below the bar (and, on a phone, the notch).
+#define kTopMargin (RDSafeInsets().top + 64)
+#define kBottomMargin (RDSafeInsets().bottom + (RDCompact() ? 28 : 48))
 /// Laid-out chapters kept: the current one and its neighbours, plus one spare.
 static const NSUInteger kChaptersKept = 4;
 /// The share of the width at each side that turns the page when tapped.
@@ -101,6 +104,11 @@ static const CGFloat kTurnZone = 0.2;
         self.automaticallyAdjustsScrollViewInsets = NO;
     }
     return self;
+}
+
+/// The margin setting is in iPad points; a phone's page is less than half as wide.
+- (CGFloat)textMargin {
+    return RDCompact() ? floor(self.settings.margin * 0.4) : self.settings.margin;
 }
 
 - (BOOL)prefersStatusBarHidden {
@@ -243,8 +251,7 @@ static const CGFloat kTurnZone = 0.2;
 
 - (CGSize)textSize {
     CGSize page = self.view.bounds.size;
-    return CGSizeMake(page.width - 2 * self.settings.margin,
-                      page.height - kTopMargin - kBottomMargin);
+    return CGSizeMake(page.width - 2 * [self textMargin], page.height - kTopMargin - kBottomMargin);
 }
 
 /// Runs on `queue`.
@@ -319,7 +326,7 @@ static const CGFloat kTurnZone = 0.2;
                            index:chapterIndex
                             page:page
                            frame:self.view.bounds
-                      textOrigin:CGPointMake(self.settings.margin, kTopMargin)
+                      textOrigin:CGPointMake([self textMargin], kTopMargin)
                           footer:[NSString stringWithFormat:@"%.0f%%", fraction * 100]];
     return controller;
 }
@@ -547,6 +554,7 @@ static const CGFloat kTurnZone = 0.2;
 
 - (void)buildScroller {
     self.scroller = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    RDNoAutomaticInsets(self.scroller);
     self.scroller.autoresizingMask =
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.scroller.contentInset = UIEdgeInsetsMake(kTopMargin, 0, kBottomMargin, 0);
@@ -701,7 +709,7 @@ static const CGFloat kTurnZone = 0.2;
                                    index:chapterIndex
                                     page:page
                                    frame:frame
-                              textOrigin:CGPointMake(self.settings.margin, 0)
+                              textOrigin:CGPointMake([self textMargin], 0)
                                   footer:@""];
             view.autoresizingMask = UIViewAutoresizingNone;
             view.bookmarked = NO; // the scroll shows one ribbon of its own
@@ -742,7 +750,7 @@ static const CGFloat kTurnZone = 0.2;
     RDTextPageView *page = [self scrollPageAtY:line];
     if (!page)
         return;
-    NSUInteger index = [page characterIndexAtPoint:CGPointMake(self.settings.margin + 1,
+    NSUInteger index = [page characterIndexAtPoint:CGPointMake([self textMargin] + 1,
                                                                line - CGRectGetMinY(page.frame) + 1)
                                            nearest:YES];
     if (index == NSNotFound)
@@ -819,7 +827,9 @@ static const CGFloat kTurnZone = 0.2;
 
 - (void)buildBar {
     CGFloat width = self.view.bounds.size.width;
-    self.bar = [[RDReaderBar alloc] initWithFrame:CGRectMake(24, 6, width - 48, 52)];
+    self.bar =
+        [[RDReaderBar alloc] initWithFrame:CGRectMake(RDCompact() ? 8 : 24, RDSafeInsets().top + 6,
+                                                      width - (RDCompact() ? 16 : 48), 52)];
     self.bar.title = self.book.title;
     [self.bar.backButton addTarget:self
                             action:@selector(closeBook)
