@@ -1,6 +1,6 @@
 #import <UIKit/UIKit.h>
 
-/// The one codebase serves the iPad 3 and a phone. Both of these are NO/zero on the iPad.
+/// The one codebase serves the iPad 3 and a phone.
 
 /// A phone-sized screen: tighter margins and smaller controls.
 static inline BOOL RDCompact(void) {
@@ -8,12 +8,13 @@ static inline BOOL RDCompact(void) {
     return MIN(size.width, size.height) < 600;
 }
 
-/// The notch and home-bar insets. The iPad build's SDK (9.3) does not have them.
+/// The status bar, notch and home-bar insets. The iPad build's SDK (9.3) has no safe area: there it
+/// is the 20 pt status bar, whether or not the bar is showing at the moment.
 static inline UIEdgeInsets RDSafeInsets(void) {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 110000
     return [UIApplication sharedApplication].keyWindow.safeAreaInsets;
 #else
-    return UIEdgeInsetsZero;
+    return UIEdgeInsetsMake(20, 0, 0, 0);
 #endif
 }
 

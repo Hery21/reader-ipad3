@@ -67,9 +67,9 @@ static NSString *const kListKey = @"RDLibraryList";
     return self;
 }
 
-// A phone keeps its clock and battery; the books scroll below them, not under them.
+// The clock and battery stay; the books scroll below them, not under them.
 - (BOOL)prefersStatusBarHidden {
-    return !RDCompact();
+    return NO;
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
@@ -84,10 +84,6 @@ static NSString *const kListKey = @"RDLibraryList";
     view.dataSource = self;
     view.delegate = self;
     self.collectionView = view;
-    if (!RDCompact()) {
-        self.view = view;
-        return;
-    }
     // viewDidLayoutSubviews puts the collection view under the status bar.
     self.view = [[UIView alloc] initWithFrame:[UIScreen mainScreen].bounds];
     [self.view addSubview:view];
@@ -424,12 +420,10 @@ static NSString *const kListKey = @"RDLibraryList";
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    if (RDCompact()) {
-        // Clear of the status bar, and of the notch when held sideways.
-        UIEdgeInsets safe = RDSafeInsets();
-        safe.bottom = 0; // the books may run under the home bar
-        self.collectionView.frame = UIEdgeInsetsInsetRect(self.view.bounds, safe);
-    }
+    // Clear of the status bar, and of the notch when a phone is held sideways.
+    UIEdgeInsets safe = RDSafeInsets();
+    safe.bottom = 0; // the books may run under the home bar
+    self.collectionView.frame = UIEdgeInsetsInsetRect(self.view.bounds, safe);
     CGFloat width = self.collectionView.bounds.size.width;
     if (width != self.lastWidth) { // first layout, or the iPad turned
         self.lastWidth = width;

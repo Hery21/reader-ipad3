@@ -237,9 +237,9 @@ static UIColor *ColorFromRGB(unsigned rgb) {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-// On a phone the clock and battery come and go with the top bar.
+// The clock and battery come and go with the top bar.
 - (BOOL)prefersStatusBarHidden {
-    return !(RDCompact() && self.bar.shown);
+    return !self.bar.shown;
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
@@ -358,7 +358,7 @@ static UIColor *ColorFromRGB(unsigned rgb) {
                self.contentView.bounds.size.width != self.scrollView.bounds.size.width) {
         [self layOutForWidth:self.scrollView.bounds.size.width];
     }
-    self.ribbonView.frame = CGRectMake(width - 72 - safe.right, safe.top, 40, 60);
+    self.ribbonView.frame = CGRectMake(width - 72 - safe.right, RDCompact() ? safe.top : 0, 40, 60);
     self.pageLabel.frame = CGRectMake(
         (width - 120) / 2, self.view.bounds.size.height - 34 - RDSafeInsets().bottom, 120, 22);
     [self layOutScrubber];

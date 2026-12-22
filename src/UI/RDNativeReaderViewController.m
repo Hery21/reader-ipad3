@@ -115,9 +115,9 @@ static const CGFloat kTurnZone = 0.2;
     return floor(self.settings.margin * 0.6) + MAX(safe.left, safe.right);
 }
 
-// On a phone the clock and battery come and go with the top bar.
+// The clock and battery come and go with the top bar.
 - (BOOL)prefersStatusBarHidden {
-    return !(RDCompact() && self.bar.shown);
+    return !self.bar.shown;
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
