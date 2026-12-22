@@ -21,6 +21,20 @@ static const CGFloat kMargin = 40, kButton = 44, kCardHeight = 170;
 
 @implementation RDLibraryHeaderView
 
+/// A phone's newer iOS sizes the field's left view to its picture, whatever frame it is given, so
+/// the space clear of the round end has to be part of the picture.
+static UIImage *SearchIcon(void) {
+    UIImage *icon = [RDLibraryIcons search];
+    if (!RDCompact())
+        return icon;
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(icon.size.width + 22, icon.size.height), NO,
+                                           0);
+    [icon drawAtPoint:CGPointMake(16, 0)];
+    UIImage *padded = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return [padded imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
 static UIButton *IconButton(UIView *parent, UIImage *icon) {
     UIButton *button = [[RDSquashButton alloc] initWithFrame:CGRectZero];
     [button setImage:icon forState:UIControlStateNormal];
@@ -49,9 +63,9 @@ static UILabel *Label(UIView *parent, UIFont *font) {
         _searchField.returnKeyType = UIReturnKeySearch;
         _searchField.autocorrectionType = UITextAutocorrectionTypeNo;
         _searchField.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        UIImageView *magnifier = [[UIImageView alloc] initWithImage:[RDLibraryIcons search]];
+        UIImageView *magnifier = [[UIImageView alloc] initWithImage:SearchIcon()];
         magnifier.contentMode = UIViewContentModeCenter;
-        magnifier.frame = CGRectMake(0, 0, RDCompact() ? 54 : 44, 44); // clear of the round end
+        magnifier.frame = CGRectMake(0, 0, 44, 44);
         _searchField.leftView = magnifier;
         _searchField.leftViewMode = UITextFieldViewModeAlways;
         [self addSubview:_searchField];
