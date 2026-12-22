@@ -22,6 +22,12 @@ d['UIFileSharingEnabled'] = True   # so push-book.sh --phone can reach Documents
 d['UILaunchScreen'] = {}          # without it iOS runs the app letterboxed
 d['UISupportedInterfaceOrientations'] = ['UIInterfaceOrientationPortrait',
     'UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight']
+# The Resources icons are iPad sizes; a phone wants its own.
+from PIL import Image
+art = Image.open('docs/icon-vidya-1024.png')
+for points, scale in ((60, 2), (60, 3), (40, 3), (29, 3)):
+    art.resize((points * scale,) * 2, Image.LANCZOS).save('build-phone/Resources/Icon-%d@%dx.png' % (points, scale))
+d['CFBundleIcons'] = {'CFBundlePrimaryIcon': {'CFBundleIconFiles': ['Icon-60', 'Icon-40', 'Icon-29']}}
 plistlib.dump(d, open(p, 'wb'))
 PY
 
